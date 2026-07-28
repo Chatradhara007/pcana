@@ -109,6 +109,23 @@ comparable to the other two.
 
 ---
 
+## Step 4 repeated — control-class diagnostic
+
+Follow-up run after inspecting the extracted loci: step 4 re-run with the
+control class restricted to loci whose hypothesis set actually contains the
+reference (`window[start:end] == base × k_ref`). Artifact and genuine classes
+untouched. `results/table3_validctl.json`.
+
+| control set | n | spurious call rate |
+|---|---|---|
+| all controls, as shipped | 316 | 234/300 (78%) |
+| well-formed controls only | 70 | **0/70** |
+
+246/316 control loci (78%) are malformed — see `ANALYSIS.md` §F2. The artifact
+and genuine rows are identical between the two runs.
+
+---
+
 ## Step 5 — figures
 
 - `results/fig_rho_vs_tract.png` — ρ vs tract length, coloured by class.
@@ -118,6 +135,15 @@ comparable to the other two.
 ---
 
 ## What this means for the paper
+
+> **Read [`ANALYSIS.md`](ANALYSIS.md) before acting on the verdict below.** The
+> raw "PRECONDITION FAILS" result is confounded by tract length: genuine loci
+> have systematically longer tracts (median 13 bp vs 10 bp) and ρ rises with
+> tract length. After 1:1 matching on tract length the effect reverses to the
+> predicted sign in all three error models — though it stays small (+0.001 to
+> +0.007) and only marginally significant. The paragraphs below record what the
+> scripts print as shipped, not the corrected interpretation.
+
 
 The README pre-registered this outcome: *"Be prepared for Table III to fail, and
 decide now what you write if it does."* It failed, on real 60× ONT SUP HG002
