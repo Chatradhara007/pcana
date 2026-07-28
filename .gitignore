@@ -1,0 +1,29 @@
+# Large inputs -- fetched by scripts/download_data.sh, never committed
+data/
+*.bam
+*.bam.bai
+*.cram
+*.crai
+*.vcf.gz
+*.vcf.gz.tbi
+*.fa
+*.fa.fai
+*.fasta
+*.fasta.fai
+*.bed
+*.npz
+
+# Run outputs
+results/*.json
+
+# Python
+__pycache__/
+*.py[cod]
+.venv/
+venv/
+*.egg-info/
+.pytest_cache/
+
+# Uncomment to track figures and the LaTeX table in the repo
+# !results/*.png
+# !results/*.tex
