@@ -1,0 +1,20 @@
+#!/usr/bin/env bash
+# Everything that runs without downloading anything. ~4 minutes.
+# Use this to confirm a fresh clone works before you touch real data.
+set -euo pipefail
+cd "$(dirname "$0")"
+
+echo "=== Step 0: correctness checks ==="
+python scripts/00_validate.py
+
+echo
+echo "=== Step 1: Table III on synthetic data ==="
+python scripts/01_demo_synthetic.py --n-loci 20 --depth 20 --vaf 0.35 \
+    --require-call --json-out results/demo_table3.json
+
+echo
+echo "=== Step 2: regime sweep ==="
+python scripts/02_regime_sweep.py --n-loci 6 --json-out results/regime.json
+
+echo
+echo "Done. Steps 3-5 need real data -- see GUIDE.md."

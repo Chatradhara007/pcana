@@ -1,0 +1,22 @@
+[build-system]
+requires = ["setuptools>=68"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "pcana"
+version = "0.1.0"
+description = "Marginalizing alignment uncertainty in long-read neoantigen discovery: Stage 2 reference implementation"
+readme = "README.md"
+requires-python = ">=3.9"
+license = { text = "MIT" }
+authors = [{ name = "TODO Your Name", email = "todo@example.org" }]
+keywords = ["nanopore", "alignment", "pair-HMM", "homopolymer", "neoantigen"]
+dependencies = ["numpy>=1.24", "scipy>=1.10"]
+
+[project.optional-dependencies]
+figures = ["matplotlib>=3.7"]
+realdata = ["pysam>=0.22"]
+dev = ["pytest>=7.0"]
+
+[tool.setuptools]
+packages = ["pcana"]

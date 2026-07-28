@@ -1,0 +1,10 @@
+# Core -- needed by everything in pcana/ and scripts 00-02
+numpy>=1.24
+scipy>=1.10
+
+# Figures -- script 05
+matplotlib>=3.7
+
+# Real data only -- script 03 (BAM/VCF/FASTA access). Not needed for the
+# synthetic path, so if pysam is awkward to install you can still run 00-02.
+pysam>=0.22
