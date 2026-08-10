@@ -75,14 +75,44 @@ def find_tandem_repeats(seq: str, chrom: str = "chr", unit_max: int = 6,
 
 def find_clean_controls(seq: str, chrom: str = "chr", window: int = 60,
                         max_run: int = 3, stride: int = 200,
-                        offset: int = 0) -> List[Tract]:
-    """High-complexity control loci: no run longer than `max_run` in the window.
-    These populate the third row of Table III."""
+                        offset: int = 0, min_run: int = 2) -> List[Tract]:
+    """High-complexity control loci: a genuine short homopolymer of `min_run`
+    to `max_run` bp sitting inside a `window`-bp stretch that contains no run
+    longer than `max_run`. These populate the third row of Table III.
+
+    The tract returned is *the homopolymer*, not the window. That is what makes
+    a control the same kind of object as an artifact or genuine locus: it is a
+    real run of `length` copies of `base`, so `seq[start:end] == base * length`
+    holds and the reference is a member of the hypothesis set
+    `posterior.build_hypotheses` builds around it. The control then differs from
+    the homopolymer classes only in tract length and sequence context, which is
+    the contrast Table III is meant to draw.
+
+    The previous version returned the 60 bp window itself with `base="N"` and
+    `length=window`; `build_loci` then declared the two bases at the window
+    midpoint to be a tract of `base = seq[midpoint]`, which in a high-complexity
+    window they usually are not. 78% of control loci came out malformed and the
+    posterior, having no reference hypothesis to fall back on, called
+    non-reference at 78% of them -- see ANALYSIS.md F2.
+
+    Among the qualifying runs in a window the one nearest the window centre is
+    chosen, longest first among ties, so the flanks `build_loci` adds stay inside
+    the region that was actually screened for high complexity.
+    """
     out: List[Tract] = []
+    centre = window / 2.0
     for s in range(0, max(0, len(seq) - window), stride):
         w = seq[s : s + window].upper()
-        runs = find_homopolymers(w, chrom, min_len=max_run + 1)
-        if not runs and set(w) <= set("ACGT"):
-            out.append(Tract(chrom, offset + s, offset + s + window,
-                             "N", window, "clean_control"))
+        if set(w) > set("ACGT"):
+            continue                      # N or soft-masked; not interpretable
+        runs = find_homopolymers(w, chrom, min_len=1)
+        if any(r.length > max_run for r in runs):
+            continue                      # not a high-complexity window
+        cands = [r for r in runs if min_run <= r.length <= max_run]
+        if not cands:
+            continue
+        r = min(cands, key=lambda t: (abs(t.start + t.length / 2.0 - centre),
+                                      -t.length))
+        out.append(Tract(chrom, offset + s + r.start, offset + s + r.start + r.length,
+                         r.base, r.length, "clean_control"))
     return out

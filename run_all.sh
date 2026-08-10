@@ -17,4 +17,9 @@ echo "=== Step 2: regime sweep ==="
 python scripts/02_regime_sweep.py --n-loci 6 --json-out results/regime.json
 
 echo
+echo "=== Step 6: locus-construction invariant (P0-1, ANALYSIS.md F2) ==="
+python scripts/06_control_invariant.py \
+    --json-out results/control_invariant.json
+
+echo
 echo "Done. Steps 3-5 need real data -- see GUIDE.md."

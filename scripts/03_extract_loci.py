@@ -131,6 +131,8 @@ def build_loci(ref_fasta, bam_path, truth_vcf, mask_bed, chroms, flank=25,
             cls = "genuine" if frameshift else ("artifact" if not overlapping else None)
             if cls is None or len(loci[cls]) >= max_loci_per_class:
                 continue
+            if tr.start < flank or tr.end + flank > len(seq):
+                continue          # window would be truncated / negatively sliced
             segs = read_segments(bam, chrom, tr.start, tr.end, flank)
             if len(segs) < 5:
                 continue
@@ -148,16 +150,19 @@ def build_loci(ref_fasta, bam_path, truth_vcf, mask_bed, chroms, flank=25,
                 continue
             if _in(t, ct.start, ct.end):
                 continue
-            s0 = ct.start + ct.length // 2
-            segs = read_segments(bam, chrom, s0, s0 + 2, flank)
+            if ct.start < flank or ct.end + flank > len(seq):
+                continue
+            segs = read_segments(bam, chrom, ct.start, ct.end, flank)
             if len(segs) < 5:
                 continue
+            # ct is the short homopolymer itself, so this is built exactly like
+            # the artifact/genuine records above and satisfies the same invariant
+            window = seq[ct.start - flank : ct.end + flank]
             loci["control"].append(_assert_locus(dict(
-                window=seq[s0 - flank : s0 + 2 + flank],
-                start=flank, end=flank + 2,
-                base=seq[s0], kind="control",
+                window=window, start=flank,
+                end=flank + ct.length, base=ct.base,
                 reads=[(s.seq, s.quals) for s in segs],
-                truth_k=2, key=ct.key)))
+                truth_k=ct.length, kind="control", key=ct.key)))
     return loci
 
 
