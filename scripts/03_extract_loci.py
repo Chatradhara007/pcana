@@ -86,6 +86,29 @@ def read_segments(bam, chrom, start, end, flank, min_mapq=20, max_depth=60):
     return segs
 
 
+def _assert_locus(rec):
+    """The invariant every locus record must satisfy, in every class.
+
+    `build_hypotheses` holds the flanks fixed and enumerates {base * k} for k
+    around k_ref = end - start. If `window[start:end] != base * k_ref` then the
+    reference is not a member of its own hypothesis set, the posterior is forced
+    to call some non-reference length, and rho measures hypothesis-set
+    misspecification instead of tract ambiguity. That is what made the control
+    row of Table III meaningless (ANALYSIS.md F2). Checked here, at construction,
+    because it is cheap and it would have caught that at the first run.
+    """
+    w, s, e, b = rec["window"], rec["start"], rec["end"], rec["base"]
+    k_ref = e - s
+    assert 0 <= s < e <= len(w), (
+        f"{rec['kind']} locus {rec['key']}: tract [{s},{e}) does not lie inside "
+        f"its {len(w)} bp window")
+    assert w[s:e] == b * k_ref, (
+        f"{rec['kind']} locus {rec['key']}: window[{s}:{e}] == {w[s:e]!r} but "
+        f"base * k_ref == {b * k_ref!r} -- the reference is not in the "
+        f"hypothesis set build_hypotheses will construct for it")
+    return rec
+
+
 def build_loci(ref_fasta, bam_path, truth_vcf, mask_bed, chroms, flank=25,
                min_tract=8, max_loci_per_class=500):
     import pysam
@@ -112,10 +135,11 @@ def build_loci(ref_fasta, bam_path, truth_vcf, mask_bed, chroms, flank=25,
             if len(segs) < 5:
                 continue
             window = seq[tr.start - flank : tr.end + flank]
-            loci[cls].append(dict(window=window, start=flank,
-                                  end=flank + tr.length, base=tr.base,
-                                  reads=[(s.seq, s.quals) for s in segs],
-                                  truth_k=tr.length, kind=cls, key=tr.key))
+            loci[cls].append(_assert_locus(dict(
+                window=window, start=flank,
+                end=flank + tr.length, base=tr.base,
+                reads=[(s.seq, s.quals) for s in segs],
+                truth_k=tr.length, kind=cls, key=tr.key)))
 
         for ct in find_clean_controls(seq, chrom, stride=50000):
             if len(loci["control"]) >= max_loci_per_class:
@@ -128,11 +152,12 @@ def build_loci(ref_fasta, bam_path, truth_vcf, mask_bed, chroms, flank=25,
             segs = read_segments(bam, chrom, s0, s0 + 2, flank)
             if len(segs) < 5:
                 continue
-            loci["control"].append(dict(window=seq[s0 - flank : s0 + 2 + flank],
-                                        start=flank, end=flank + 2,
-                                        base=seq[s0], kind="control",
-                                        reads=[(s.seq, s.quals) for s in segs],
-                                        truth_k=2, key=ct.key))
+            loci["control"].append(_assert_locus(dict(
+                window=seq[s0 - flank : s0 + 2 + flank],
+                start=flank, end=flank + 2,
+                base=seq[s0], kind="control",
+                reads=[(s.seq, s.quals) for s in segs],
+                truth_k=2, key=ct.key)))
     return loci
 
 
