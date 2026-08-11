@@ -8,7 +8,23 @@ from scipy import stats as sps
 
 
 def bca_ci(x, stat=np.median, n_boot: int = 10000, alpha: float = 0.05, seed: int = 0):
-    """Bias-corrected and accelerated bootstrap interval."""
+    """Bias-corrected and accelerated bootstrap interval.
+
+    The bias correction z0 uses the tie-corrected (mid-p) proportion
+
+        P(theta* < theta_hat) + 0.5 * P(theta* == theta_hat)
+
+    rather than the strict `P(theta* < theta_hat)` of Efron's original
+    formulation. The two agree when the bootstrap distribution is continuous.
+    They do not agree here: rho is a discrete-ish statistic with a large atom at
+    zero (ANALYSIS.md F3 -- 47% of artifact loci sit below 0.001), so with
+    `stat=np.median` a substantial fraction of resamples returns *exactly*
+    theta_hat. Counting that atom as strictly-below drives `prop` down, z0
+    negative, and shifts the whole interval toward zero: the interval reports a
+    downward bias that is an artifact of ties, not of the sampling distribution.
+    Splitting the atom is the standard fix and is what makes z0 -> 0 for a
+    median-unbiased statistic.
+    """
     x = np.asarray(x, dtype=float)
     n = len(x)
     if n < 3:
@@ -17,7 +33,7 @@ def bca_ci(x, stat=np.median, n_boot: int = 10000, alpha: float = 0.05, seed: in
     theta_hat = stat(x)
     boots = np.array([stat(x[rng.integers(0, n, n)]) for _ in range(n_boot)])
 
-    prop = np.mean(boots < theta_hat)
+    prop = np.mean(boots < theta_hat) + 0.5 * np.mean(boots == theta_hat)
     prop = min(max(prop, 1.0 / n_boot), 1.0 - 1.0 / n_boot)
     z0 = sps.norm.ppf(prop)
 
@@ -35,9 +51,27 @@ def bca_ci(x, stat=np.median, n_boot: int = 10000, alpha: float = 0.05, seed: in
             float(np.quantile(boots, np.clip(hi, 0, 1))))
 
 
-def permutation_test(a, b, stat=np.median, n_perm: int = 10000, seed: int = 0):
-    """Two-sample permutation test on a difference of statistics.
-    This is the test behind falsification criterion 1."""
+def permutation_test(a, b, stat=np.median, n_perm: int = 10000, seed: int = 0,
+                     sided: str = "two"):
+    """Two-sample permutation test on `stat(a) - stat(b)`.
+    This is the test behind falsification criterion 1.
+
+    `sided` selects the alternative:
+
+        "two"      |d| >= |obs|      stat(a) != stat(b)
+        "greater"   d  >=  obs       stat(a)  > stat(b)
+        "less"      d  <=  obs       stat(a)  < stat(b)
+
+    The default stays two-sided, which is what produced the pre-registered
+    criterion-1 number (PREREGISTRATION.md: median delta-rho = -0.0031,
+    p = 0.2417). The paper predicts a direction -- rho higher at artifacts than
+    at genuine frameshifts -- so `sided="greater"` on (artifact, genuine) is the
+    directional form of that hypothesis. It was not pre-specified. Any p-value
+    obtained from it is POST-HOC and must be labelled as such wherever it is
+    reported; it may not replace the pre-registered line.
+    """
+    if sided not in ("two", "greater", "less"):
+        raise ValueError(f"sided must be 'two', 'greater' or 'less', got {sided!r}")
     a, b = np.asarray(a, float), np.asarray(b, float)
     obs = stat(a) - stat(b)
     pooled = np.concatenate([a, b])
@@ -47,9 +81,11 @@ def permutation_test(a, b, stat=np.median, n_perm: int = 10000, seed: int = 0):
     for _ in range(n_perm):
         rng.shuffle(pooled)
         d = stat(pooled[:na]) - stat(pooled[na:])
-        if abs(d) >= abs(obs):
+        if (abs(d) >= abs(obs) if sided == "two" else
+                (d >= obs if sided == "greater" else d <= obs)):
             count += 1
-    return {"observed_diff": float(obs), "p_value": (count + 1) / (n_perm + 1)}
+    return {"observed_diff": float(obs), "sided": sided,
+            "p_value": (count + 1) / (n_perm + 1)}
 
 
 def paired_permutation(x, y, n_perm: int = 10000, seed: int = 0):
