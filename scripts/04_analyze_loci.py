@@ -191,11 +191,40 @@ def main():
     p.add_argument("--reorder-draws", type=int, default=200,
                    help="score/locus pairings to average the reorderable "
                         "fraction over")
+    p.add_argument("--e2-table", default="",
+                   help="e2_table.json from 07_fit_e2.py. Replaces E2's "
+                        "hand-set exponential with the empirical "
+                        "(base, tract_length) -> P(indel) table.")
     a = p.parse_args()
 
     model = {"E0": em.E0Static, "E1": em.E1Phred,
              "E2": em.E2Homopolymer, "E3": em.E3Learned}[a.model]()
     loci = load(a.loci)
+
+    if a.e2_table:
+        fitted = em.e2_from_fit(a.e2_table)
+        if a.model == "E2":
+            model = fitted
+        elif a.model == "E3":
+            model.fallback = fitted      # E3 falls back to E2 off the pdel track
+        else:
+            print(f"WARNING: --e2-table has no effect on {a.model}; it "
+                  f"parameterises E2's gap costs only.")
+        if a.model in ("E2", "E3"):
+            fit = json.load(open(a.e2_table))
+            print(f"E2 gap costs loaded from {a.e2_table}: "
+                  f"{len(fitted.table)} empirical cells, "
+                  f"fallback base_rate={fitted.base_rate:.5f} "
+                  f"growth={fitted.growth:.4f} knee={fitted.knee}")
+            fit_chroms = set(fit.get("fit_chroms") or [])
+            locus_chroms = {str(l.get("key", "")).split(":")[0]
+                            for c in CLASSES for l in loci[c]} - {""}
+            overlap = fit_chroms & locus_chroms
+            if overlap:
+                print(f"  WARNING: the error table was fitted on "
+                      f"{sorted(overlap)}, which the loci also come from. "
+                      f"The gap costs have seen these reads, so rho is partly "
+                      f"fitted to its own noise. Refit on held-out chromosomes.")
     rho = {c: [] for c in CLASSES}
     rho_f = {c: [] for c in CLASSES}
     ncalled = {c: 0 for c in CLASSES}

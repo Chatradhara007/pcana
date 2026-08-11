@@ -6,6 +6,7 @@ one-line swap in the driver script.
 from __future__ import annotations
 
 import math
+import os
 from dataclasses import dataclass, field
 
 import numpy as np
@@ -212,6 +213,32 @@ class E3Learned(EmissionModel):
 
     def ext_logp(self, ref):
         return np.full(len(ref), math.log(self.p_gap_ext))
+
+
+def e2_from_fit(path: str) -> E2Homopolymer:
+    """Build an E2Homopolymer from the JSON that scripts/07_fit_e2.py writes.
+
+    Two things are restored, and both matter. The `table` gives an empirical
+    P(indel) for every (base, tract_length) cell that met the observation
+    threshold. The `parametric` block replaces base_rate / growth / knee / cap,
+    which govern every cell the fit did *not* cover -- long tracts, mostly, which
+    is exactly where the hand-set exponential was least trustworthy and most
+    load-bearing. Loading only the table would leave the tail hand-set.
+
+    JSON cannot key on tuples, so the table travels as a list of records.
+    """
+    import json
+    with open(path) as fh:
+        fit = json.load(fh)
+    m = E2Homopolymer()
+    m.table = {(r["base"], int(r["tract_len"])): float(r["p_indel"])
+               for r in fit["table"]}
+    par = fit.get("parametric") or {}
+    for k in ("base_rate", "growth", "knee", "cap"):
+        if par.get(k) is not None:
+            setattr(m, k, type(getattr(m, k))(par[k]))
+    m.name = f"E2-homopolymer(fitted:{os.path.basename(path)})"
+    return m
 
 
 MODELS = {

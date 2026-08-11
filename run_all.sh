@@ -26,8 +26,19 @@ else
 fi
 
 echo
-echo "=== Step 7: locus-construction invariant (P0-1, ANALYSIS.md F2) ==="
-python scripts/07_control_invariant.py \
+echo "=== Step 7: fit E2's error table (needs a held-out BAM) ==="
+if [ -n "${PCANA_REF:-}" ] && [ -n "${PCANA_BAM:-}" ]; then
+    python scripts/07_fit_e2.py --ref "$PCANA_REF" --bam "$PCANA_BAM" \
+        --chroms ${PCANA_FIT_CHROMS:-chr21 chr22} \
+        --json-out results/e2_table.json
+else
+    echo "  skipped: set PCANA_REF and PCANA_BAM to fit E2 on held-out"
+    echo "  chromosomes. Until then E2 uses its hand-set exponential."
+fi
+
+echo
+echo "=== Step 8: locus-construction invariant (P0-1, ANALYSIS.md F2) ==="
+python scripts/check_locus_invariant.py \
     --json-out results/control_invariant.json
 
 echo

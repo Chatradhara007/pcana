@@ -60,7 +60,7 @@ def test_clean_controls_reject_low_complexity_windows():
 def test_build_loci_asserts_the_invariant_for_every_class():
     pytest.importorskip("pysam")
     r = subprocess.run(
-        [sys.executable, os.path.join(ROOT, "scripts", "07_control_invariant.py")],
+        [sys.executable, os.path.join(ROOT, "scripts", "check_locus_invariant.py")],
         capture_output=True, text=True, timeout=1800)
     assert r.returncode == 0, r.stdout + r.stderr
     assert "status: PASS" in r.stdout
