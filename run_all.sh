@@ -17,8 +17,17 @@ echo "=== Step 2: regime sweep ==="
 python scripts/02_regime_sweep.py --n-loci 6 --json-out results/regime.json
 
 echo
-echo "=== Step 6: locus-construction invariant (P0-1, ANALYSIS.md F2) ==="
-python scripts/06_control_invariant.py \
+echo "=== Step 6: prior sensitivity sweep (needs real loci) ==="
+if [ -f loci.npz ]; then
+    python scripts/06_prior_sweep.py --loci loci.npz \
+        --json-out results/prior_sweep.json
+else
+    echo "  skipped: loci.npz not present -- run scripts/03_extract_loci.py first."
+fi
+
+echo
+echo "=== Step 7: locus-construction invariant (P0-1, ANALYSIS.md F2) ==="
+python scripts/07_control_invariant.py \
     --json-out results/control_invariant.json
 
 echo
