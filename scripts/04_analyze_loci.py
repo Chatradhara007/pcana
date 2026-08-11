@@ -9,7 +9,7 @@ path, so the two are directly comparable.
         --mask-bed ... --chroms chr20 --out loci.npz
     python scripts/analyze_loci.py --loci loci.npz --model E2 --require-call
 """
-import sys, os, argparse, json, time
+import sys, os, argparse, csv, io, json, time
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
 import numpy as np
@@ -20,6 +20,10 @@ from pcana.posterior import (ReadSegment, locus_posterior, genotype_posterior,
 from pcana.stats import summarize, permutation_test
 
 CLASSES = ("artifact", "genuine", "control")
+
+# column names BigMHC and friends use for the presentation score
+SCORE_KEYS = ("bigmhc_el", "bigmhc_im", "bigmhc", "presentation", "score",
+              "pred", "prediction", "el_score")
 
 
 def load(path):
@@ -44,6 +48,130 @@ def score(loc, model, delta, mode, allele_prior):
                 tract_len=lp.k_ref, key=loc.get("key", ""))
 
 
+def _floats(vals):
+    try:
+        return [float(v) for v in vals]
+    except (TypeError, ValueError):
+        return None
+
+
+def _pick(keys):
+    lower = {str(k).strip().lower(): k for k in keys}
+    for want in SCORE_KEYS:
+        if want in lower:
+            return lower[want]
+    return None
+
+
+def load_score_dist(path):
+    """Read a list of presentation scores (BigMHC output) from `path`.
+
+    Accepts JSON (a bare list, a list of objects, or an object holding a list),
+    CSV/TSV with a header, or one score per line. For delimited input the column
+    is chosen by name from SCORE_KEYS, falling back to the last fully-numeric
+    column. Returns (scores, description); the description is printed so the
+    parse can be checked -- silently reading the wrong column would move the
+    headline number without changing anything visible.
+    """
+    ext = os.path.splitext(path)[1].lower()
+
+    if ext == ".json":
+        obj = json.load(open(path))
+        if isinstance(obj, dict):
+            lists = {k: v for k, v in obj.items() if isinstance(v, list)}
+            key = _pick(lists) or (next(iter(lists)) if len(lists) == 1 else None)
+            if key is None:
+                raise SystemExit(f"--score-dist {path}: no obvious score list; "
+                                 f"keys are {sorted(obj)}")
+            obj = lists[key]
+            src = f"JSON object, key {key!r}"
+        else:
+            src = "JSON list"
+        if obj and isinstance(obj[0], dict):
+            key = _pick(obj[0]) or None
+            if key is None:
+                raise SystemExit(f"--score-dist {path}: list of objects with no "
+                                 f"score-like key; keys are {sorted(obj[0])}")
+            vals = _floats([r[key] for r in obj])
+            src += f", field {key!r}"
+        else:
+            vals = _floats(obj)
+        if vals is None:
+            raise SystemExit(f"--score-dist {path}: values are not numeric")
+        return np.asarray(vals, float), src
+
+    text = open(path).read()
+    rows = [r for r in text.splitlines() if r.strip() and not r.startswith("#")]
+    if not rows:
+        raise SystemExit(f"--score-dist {path}: file is empty")
+
+    delim = "\t" if "\t" in rows[0] else ("," if "," in rows[0] else None)
+    if delim is None:
+        vals = _floats(rows)
+        if vals is None:
+            raise SystemExit(f"--score-dist {path}: expected one score per line")
+        return np.asarray(vals, float), "one score per line"
+
+    table = list(csv.reader(io.StringIO("\n".join(rows)), delimiter=delim))
+    # a header has no numeric cell at all; a headerless data row like
+    # "PEPT0<tab>0.12" does, even though it is not numeric throughout
+    has_number = any(_floats([c]) is not None for c in table[0])
+    header = None if has_number else table[0]
+    body = table[1:] if header else table
+    cols = list(zip(*body))
+    if header:
+        key = _pick(header)
+        idx = header.index(key) if key else None
+    else:
+        idx = None
+    if idx is None:                       # fall back to the last numeric column
+        numeric = [i for i, c in enumerate(cols) if _floats(c) is not None]
+        if not numeric:
+            raise SystemExit(f"--score-dist {path}: no numeric column found")
+        idx = numeric[-1]
+    vals = _floats(cols[idx])
+    if vals is None:
+        raise SystemExit(f"--score-dist {path}: column {idx} is not numeric")
+    name = header[idx] if header else f"column {idx}"
+    return np.asarray(vals, float), f"{delim!r}-delimited, column {name!r}"
+
+
+def reordering_analysis(rho_sets, scores, n_draw, seed):
+    """Corollary 1 over repeated draws from the supplied score distribution.
+
+    `reordering_fraction` wants a MAP presentation score per locus. We do not
+    have one: rho is measured on chr20 tract posteriors and the scores are a
+    separate BigMHC candidate distribution, with no key joining a tract to a
+    peptide. So scores are drawn from the distribution and paired with loci at
+    random, which assumes rho is independent of presentation score. That is
+    defensible -- rho measures read-level tract ambiguity, the score measures
+    peptide-MHC binding, and nothing links them -- but it is an assumption, and
+    it is why this is reported as a spread over draws rather than as a single
+    number (ANALYSIS.md P0-2: "Do not report a single matching draw").
+
+    Sampling is without replacement where the score list is long enough, so each
+    draw is a genuine subsample of the candidate distribution; with replacement
+    otherwise. Which one was used is recorded in the output.
+    """
+    rng = np.random.default_rng(seed)
+    out = {}
+    for name, rhos in rho_sets.items():
+        r = np.asarray(rhos, float)
+        if len(r) < 2:
+            continue
+        replace = len(scores) < len(r)
+        draws = np.array([
+            reordering_fraction(rng.choice(scores, size=len(r), replace=replace), r)
+            for _ in range(n_draw)])
+        lo, hi = np.percentile(draws, [5, 95])
+        out[name] = {"n_loci": int(len(r)), "n_draw": int(n_draw),
+                     "with_replacement": bool(replace),
+                     "median": float(np.median(draws)),
+                     "p5": float(lo), "p95": float(hi),
+                     "min": float(draws.min()), "max": float(draws.max())}
+    return out
+
+
 def main():
     p = argparse.ArgumentParser()
     p.add_argument("--loci", required=True, help="loci.npz from extract_loci.py")
@@ -56,6 +184,13 @@ def main():
     p.add_argument("--min-depth", type=int, default=8)
     p.add_argument("--json-out", default="table3.json")
     p.add_argument("--seed", type=int, default=1)
+    p.add_argument("--score-dist", default="",
+                   help="file of real presentation scores (BigMHC output: JSON "
+                        "list, CSV/TSV with a header, or one score per line). "
+                        "Enables the Corollary 1 reorderable-pair fraction.")
+    p.add_argument("--reorder-draws", type=int, default=200,
+                   help="score/locus pairings to average the reorderable "
+                        "fraction over")
     a = p.parse_args()
 
     model = {"E0": em.E0Static, "E1": em.E1Phred,
@@ -123,11 +258,62 @@ def main():
             print(f"  whose presentation scores differ by less than the sum of their")
             print(f"  residual masses -- so a typical reorderable gap is ~{2*np.median(allr):.3f}.")
             print(f"  Ask whether that is large relative to real BigMHC score spreads")
-            print(f"  before committing to Stage 3.")
+            print(f"  before committing to Stage 3.  (--score-dist answers this")
+            print(f"  directly; see the reorderable-pair fraction below.)")
+
+    # ---- Corollary 1: reorderable pair fraction --------------------------
+    reorder = None
+    if a.score_dist:
+        scores, src = load_score_dist(a.score_dist)
+        rho_sets = {labels[c]: rho[c] for c in CLASSES}
+        rho_sets["Candidates (artifact + genuine)"] = rho["artifact"] + rho["genuine"]
+        res = reordering_analysis(rho_sets, scores, a.reorder_draws, a.seed)
+
+        print(f"\nCorollary 1  Fraction of candidate pairs marginalisation could reorder")
+        print(f"  POST-HOC: this analysis was added 2026-08-11, after the "
+              f"2026-07-28 pre-registration lock.")
+        print(f"  It is not part of Section VI-E and does not bear on criterion 1.")
+        print(f"  scores : {a.score_dist}")
+        print(f"           n={len(scores)}, parsed as {src}, "
+              f"range [{scores.min():.4f}, {scores.max():.4f}], "
+              f"median {np.median(scores):.4f}")
+        if scores.min() < 0.0 or scores.max() > 1.0:
+            print(f"  WARNING: scores fall outside [0, 1]. rho is a probability "
+                  f"mass, so |f*_a - f*_b| < rho_a + rho_b only means something "
+                  f"if the scores are on the same scale. Treat the numbers below "
+                  f"as uninterpretable until that is reconciled.")
+        print(f"  pairing: random, {a.reorder_draws} draws "
+              f"({'with' if any(v['with_replacement'] for v in res.values()) else 'without'}"
+              f" replacement); rho assumed independent of presentation score")
+        print(f"\n{'Set':<34}{'n':>6}{'reorderable':>14}{'5-95% over draws':>24}")
+        print("-" * 78)
+        for name, v in res.items():
+            print(f"{name:<34}{v['n_loci']:>6}{v['median']:>13.4f} "
+                  f"{'[%.4f, %.4f]' % (v['p5'], v['p95']):>24}")
+        head = res.get("Candidates (artifact + genuine)")
+        if head:
+            print(f"\n  {head['median']:.2%} of candidate pairs have presentation scores "
+                  f"closer together\n  than the sum of their residual masses. That is the "
+                  f"ceiling on how many pairs\n  marginalisation could reorder -- an upper "
+                  f"bound, not an expected effect:")
+            print(f"  reordering a pair still requires the posterior to actually move it.")
+            if head["median"] < 0.01:
+                print(f"  At under 1%, no Stage 3 method can move precision@20 "
+                      f"materially on this\n  candidate distribution, however good it is.")
+        reorder = {"score_dist": a.score_dist, "parsed_as": src,
+                   "n_scores": int(len(scores)),
+                   "score_min": float(scores.min()), "score_max": float(scores.max()),
+                   "score_median": float(np.median(scores)),
+                   "post_hoc": True, "added": "2026-08-11",
+                   "pairing": "random score/locus assignment",
+                   "by_set": res}
+    else:
+        print(f"\nCorollary 1 reorderable-pair fraction: skipped "
+              f"(pass --score-dist to enable)")
 
     json.dump({"config": vars(a), "table3": summaries,
                "rho": rho, "rho_frame": rho_f, "call_counts": ncalled,
-               "per_locus": per_locus},
+               "reordering": reorder, "per_locus": per_locus},
               open(a.json_out, "w"), indent=2, default=str)
     print(f"\nwrote {a.json_out}   ({time.time()-t0:.0f}s)")
 
