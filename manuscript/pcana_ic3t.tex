@@ -502,8 +502,7 @@ establish it. We therefore do not state it as a result.
 \paragraph{Data.} Three chromosomes of HG002, a public human reference
 sample, sequenced with Oxford Nanopore R10.4.1 chemistry and
 super-accuracy basecalling: chromosome 20 (392{,}093 reads, the
-primary chromosome and the only one carrying the full E0/E1/E2
-ablation), chromosome 1 (1{,}537{,}887 reads, the largest human
+primary, pre-designated chromosome), chromosome 1 (1{,}537{,}887 reads, the largest human
 chromosome, added for size and composition variation), and chromosome
 X (the only chromosome on which this male sample is hemizygous, added
 for ploidy variation). Median depth at analysed locations was
@@ -551,9 +550,10 @@ candidates with $k < 1$ are discarded, so short tracts have fewer. A
 reference length of 2, as in the control class, admits five lengths and
 15 genotypes. Alternate-allele range is 3, which does not bind at this
 width, and the allele prior is $0.02$. The full E0/E1/E2 ablation was
-run on chromosome 20 (the primary chromosome); chromosomes 1 and X were
-scored under E2 only, the pre-specified primary model, to avoid
-post-hoc model selection across chromosomes. Intervals are BCa bootstrap over $10^4$ resamples; the primary
+run on all three chromosomes. The coverage-downsampling sweep
+(Sect.~\ref{sec:coverage-sweep}) uses only the pre-specified primary
+model E2, on chromosomes 20 and 1, to avoid the sweep itself becoming a
+source of post-hoc model selection. Intervals are BCa bootstrap over $10^4$ resamples; the primary
 class comparison is the pre-specified stratified test of
 Sect.~\ref{sec:confound}. Runtime is approximately 3~s per location on
 a single core; independent per-locus scoring was parallelised across 2--4
@@ -581,10 +581,11 @@ exact commands reproducing every number in Sect.~\ref{sec:results} are
 listed in \texttt{RUN\_COMMANDS.md} in the repository; in outline,
 \texttt{03\_extract\_loci.py --chroms \{chr20,chr1,chrX\} --seed 0}
 followed by \texttt{04\_analyze\_loci.py --model \{E0,E1,E2\}
---require-call --seed 0} on chromosome 20 and \texttt{--model E2} on
-chromosomes 1 and X, and \texttt{06\_coverage\_sweep.py --model E2
---depths 5 10 15 20 30 40} for the coverage sweep, all with the
-defaults of Table~\ref{tab:settings}.
+--require-call --seed 0} on each of the three chromosomes (chromosome X
+producing only the probable-error and control rows), and
+\texttt{06\_coverage\_sweep.py --model E2 --depths 5 10 15 20 30 40}
+on chromosomes 20 and 1 for the coverage sweep, all with the defaults
+of Table~\ref{tab:settings}.
 
 %%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
 \section{Results}
@@ -725,10 +726,12 @@ by the data.
 
 With the corrected control class (Sect.~\ref{sec:defect}), all three
 models now agree that clean high-complexity loci are, correctly, almost
-never called non-reference: 1 of 300 under E0, 0 of 300 under E1, and 3
-of 300 under E2, against 195--234 of 300 for the pre-fix control class.
-This is the single clearest before/after comparison in this study, and
-it holds uniformly across all three error models.
+never called non-reference: on chromosome 20, 1 of 300 under E0, 0 of
+300 under E1, and 3 of 300 under E2, against 195--234 of 300 for the
+pre-fix control class. The same holds on chromosome 1 (1, 2 and 2 of
+300) and chromosome X (0 of 300 under all three models). This is the
+single clearest before/after comparison in this study, and it holds
+uniformly across all three error models and all three chromosomes.
 
 %%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
 \section{Confirmatory Class Comparison: A Repaired Design and a
@@ -778,6 +781,8 @@ Chromosome & Model & Class coef. & Primary $p$ & Unmatched diff ($p$) \\
 chr20 & E0 & $+0.0230$ & $0.102$  & $+0.0068$ (0.056) \\
 chr20 & E1 & $+0.0197$ & $0.084$  & $+0.0019$ (0.071) \\
 chr20 & E2 & $+0.0136$ & $0.294$  & $-0.0014$ (0.474) \\
+chr1  & E0 & $+0.0150$ & $0.216$  & $+0.0020$ (0.483) \\
+chr1  & E1 & $+0.0228$ & $\mathbf{0.038}$ & $+0.0015$ (0.434) \\
 chr1  & E2 & $+0.0283$ & $\mathbf{0.017}$ & $-0.0035$ (0.326) \\
 \bottomrule
 \end{tabular}
@@ -785,17 +790,18 @@ chr1  & E2 & $+0.0283$ & $\mathbf{0.017}$ & $-0.0035$ (0.326) \\
 
 \paragraph{The result is heterogeneous, and we report it as such.} The
 sign of the class coefficient is positive (the predicted direction) in
-all four rows of Table~\ref{tab:primary}, matching the tract-length
-mechanism of Sect.~\ref{sec:distribution}. Significance is not stable:
-the pre-specified criterion \emph{fails} on chromosome 20 under the
-primary model E2 ($p=0.29$) and under E0/E1 ($p=0.08$--$0.10$), and
-\emph{holds} on chromosome 1 under the same primary model E2
-($p=0.017$). We did not select chromosome 1 after seeing this result --
-both chromosomes were pre-specified before either was analysed
-(Sect.~\ref{sec:setup}) -- and we report chromosome 20's null result
-alongside chromosome 1's positive one rather than leading with the
-more favourable number. Effect sizes are consistent in magnitude across
-both chromosomes and all three models: the class coefficient is
+all six rows of Table~\ref{tab:primary} -- the full E0/E1/E2 ablation
+was run on both chromosomes, matching the tract-length mechanism of
+Sect.~\ref{sec:distribution}. Significance is not stable across
+chromosomes \emph{or} models: the pre-specified criterion \emph{fails}
+on chromosome 20 under all three models ($p=0.08$--$0.29$), and on
+chromosome 1 it \emph{fails} under E0 ($p=0.22$) but \emph{holds} under
+E1 and E2 ($p=0.038$ and $p=0.017$). We did not select chromosome 1, or
+E1/E2 over E0, after seeing results -- both chromosomes and all three
+models were pre-specified before any of the six cells was computed
+(Sect.~\ref{sec:setup}) -- and we report every cell rather than leading
+with the most favourable one. Effect sizes are nonetheless consistent
+in magnitude across all six cells: the class coefficient is
 $0.014$--$0.028$ in $\rho$, giving a Proposition~\ref{prop:2}
 reorderable window of roughly $0.03$--$0.06$, which we compare against
 plausible presentation-score spreads only qualitatively, since no
@@ -804,12 +810,15 @@ presentation model was run (Sect.~\ref{sec:window}).
 Chromosome X supports only the probable-error and control rows (no
 genuine-difference locus satisfied the extraction criterion in the
 high-confidence mask; Sect.~\ref{sec:setup}), so it cannot contribute
-to Table~\ref{tab:primary}. Its probable-error median $\rho$ is 0.024
-(mean 0.123, $n=233$) at a median depth of 27$\times$, roughly
-fourfold the chromosome-20/1 median at their $\sim\!53\times$ depth --
-consistent with the coverage dependence reported next, since a male
-sample is hemizygous on chromosome X and its effective per-haplotype
-depth is roughly half of an autosome's at the same total coverage.
+to Table~\ref{tab:primary}, but the full E0/E1/E2 ablation was still run
+on it for the control-fix confirmation of Sect.~\ref{sec:models}. Its
+probable-error median $\rho$ is 0.059 (E0), 0.024 (E1), 0.024 (E2)
+(means 0.02--0.15 depending on model, $n=207$--$233$) at a median depth
+of 27$\times$, roughly half the chromosome-20/1 median at their
+$\sim\!53\times$ depth -- consistent with the coverage dependence
+reported next, since a male sample is hemizygous on chromosome X and
+its effective per-haplotype depth is roughly half of an autosome's at
+the same total coverage.
 
 \subsection{A coverage-downsampling sweep changes the sign of the
 comparison, on both chromosomes}
@@ -1184,11 +1193,11 @@ for every result in this paper (\texttt{RUN\_COMMANDS.md}). The results
 in Sect.~\ref{sec:results} are reproduced by
 
 \begin{quote}\small\texttt{python scripts/04\_analyze\_loci.py
---loci data/loci.chr20.npz --model \{E0,E1,E2\} --require-call --seed 0
---json-out results/table3\_\{E0,E1,E2\}.json}\end{quote}
+--loci data/loci.\{chr20,chr1,chrX\}.npz --model \{E0,E1,E2\}
+--require-call --seed 0
+--json-out results/table3\_\{E0,E1,E2\}[\_chr1|\_chrX].json}\end{quote}
 
-\noindent for chromosome 20, the same command with \texttt{--model E2}
-on \texttt{data/loci.chr1.npz} and \texttt{data/loci.chrX.npz}, and
+\noindent for all nine chromosome$\times$model combinations, and
 
 \begin{quote}\small\texttt{python scripts/06\_coverage\_sweep.py
 --loci data/loci.\{chr20,chr1\}.npz --model E2 --depths 5 10 15 20 30 40
