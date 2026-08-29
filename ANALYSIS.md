@@ -262,10 +262,16 @@ The reproduction script for every number in this file is
 
 ---
 
-### 1. Headline
+### [SUPERSEDED] 1. Headline
+
+**⚠️ Every number in this subsection is superseded (pre-fix genotype/VAF
+model and malformed control class). See "Headline" under "Corrected analysis
+— 2026-08-29" above for the current verdict, which differs by chromosome and
+model rather than being a single "fails".**
 
 The pipeline runs end to end on real data and produces a Table III. As
-literally reported, that table says **falsification criterion 1 fails**: median
+literally reported, that table says **falsification criterion 1 fails**
+*(superseded verdict)*: median
 ρ is 0.0017 at homopolymer artifacts versus 0.0048 at genuine frameshifts, so
 the difference has the wrong sign (p = 0.24).
 
@@ -287,9 +293,9 @@ verdict or an uncorrected positive one, and it is publishable.
 
 ---
 
-### 2. Findings
+### [SUPERSEDED] 2. Findings
 
-#### F1 — The artifact/genuine comparison is confounded by tract length
+#### [SUPERSEDED] F1 — The artifact/genuine comparison is confounded by tract length
 
 The two classes are not matched on the variable that most strongly drives ρ.
 
@@ -305,6 +311,10 @@ genuine.
 
 Matching artifact loci 1:1 to genuine loci of identical tract length and
 re-running a paired sign-flip permutation test reverses the result:
+
+**⚠️ SUPERSEDED TABLE — the 60-draw exploratory matching below is no longer
+run. See Table~1 ("Primary confirmatory test") under "Corrected analysis"
+above for the one pre-specified stratified test that replaced it.**
 
 | Model | unmatched diff | matched diff (median of 60 draws) | 5–95% over draws | sign > 0 | matched p |
 |---|---|---|---|---|---|
@@ -326,7 +336,7 @@ selection artifact.
 multiple testing and is no longer used. The corrected run above replaces it
 with one pre-specified stratified test.]**
 
-#### F2 — The control class is malformed, and its row of Table III is meaningless
+#### [SUPERSEDED] F2 — The control class is malformed, and its row of Table III is meaningless
 
 This is a bug in `03_extract_loci.py`, not a property of the data.
 
@@ -360,6 +370,12 @@ and carries large residual mass.
 control loci only (`results/table3_validctl.json`, filter:
 `window[start:end] == base × k_ref`):
 
+**⚠️ SUPERSEDED TABLE — from the malformed pre-fix control class. The
+corrected control class (see "F2 (superseded)" under "Corrected analysis"
+above) achieves 0 malformed loci and 0–3/300 spurious calls by construction,
+across all 1,500+1,000 sampled loci on three chromosomes, not via a
+after-the-fact filter to 70 loci.**
+
 | control set | n | spurious call rate | median ρ |
 |---|---|---|---|
 | all controls, as shipped | 316 | **234/300 (78%)** | 0.1263 |
@@ -381,10 +397,15 @@ malformed each).
 See "F2 (superseded)" in the corrected section above for confirmation across
 three chromosomes.]**
 
-#### F3 — ρ is strongly bimodal, and the median is the wrong summary statistic
+#### [SUPERSEDED] F3 — ρ is strongly bimodal, and the median is the wrong summary statistic
 
 Table III reports medians. The distribution is not unimodal, so the median
 discards the part of the data that matters most (E2, artifact class):
+
+**⚠️ SUPERSEDED TABLE — pre-fix model/control class. See G5 under "New
+findings from the corrected, extended run" above for the current
+distribution (median 0.0022, mean 0.0803, 44.4% below 0.001, 23.3% above
+0.1) — materially the same bimodal shape, different exact values.**
 
 | statistic | value |
 |---|---|
@@ -419,7 +440,7 @@ fraction of loci above an actionability threshold rather than a median.
 section — the bimodality persists post-fix with materially similar
 percentages.]**
 
-#### F4 — The error model shifts ρ's level but largely preserves its ranking
+#### [SUPERSEDED] F4 — The error model shifts ρ's level but largely preserves its ranking
 
 Falsification criterion 3 asks whether context-aware error modelling matters.
 
@@ -443,7 +464,7 @@ sample. Do not compare control rows across models.
 **[Superseded numbers, conclusion unchanged: see G4 above for the corrected
 n=487 chr20 figures, which tell the same qualitative story.]**
 
-#### F5 — Coverage is saturated; this experiment cannot titrate it
+#### [SUPERSEDED] F5 — Coverage is saturated; this experiment cannot titrate it
 
 Within the depth range actually present (35–60× after filtering), ρ shows no
 usable trend: artifact median ρ is 0.0008 at 30–49× and 0.0023 at 50–60×.
@@ -458,7 +479,7 @@ subsetting this BAM at the top end. It needs deliberate downsampling to
 section called for now exists and shows the class comparison is not even
 sign-stable across depth.]**
 
-#### F6 — The locus sample is a contiguous prefix of the chromosome, not a sample of it
+#### [SUPERSEDED] F6 — The locus sample is a contiguous prefix of the chromosome, not a sample of it
 
 `build_loci` iterates in genomic order and stops at `max_loci_per_class = 500`.
 The resulting spans on a 64.4 Mb chromosome:
@@ -480,7 +501,7 @@ inconsistency.
 the seed 0 vs seed 1 comparison in "F6 (superseded)" above — spans are now
 97-100% across all three classes.]**
 
-#### F7 — The homopolymer classes are heavily A/T-skewed
+#### [SUPERSEDED] F7 — The homopolymer classes are heavily A/T-skewed
 
 Artifact: 263 T, 226 A, 7 C, 4 G. Genuine: 247 T, 237 A, 10 G, 6 C. Long
 homopolymers in the human genome are overwhelmingly A/T, so this is expected
@@ -495,7 +516,7 @@ construction), same qualitative point — confirmed on three chromosomes, see
 
 ---
 
-### 3. Threats to validity that the run cannot address (superseded list)
+### [SUPERSEDED] 3. Threats to validity that the run cannot address (superseded list)
 
 These are limits of the experiment as designed, not defects to fix in code.
 
@@ -528,9 +549,9 @@ basecaller/germline. Items 3-5 unchanged, carried forward verbatim above.]**
 
 ---
 
-### 4. What to change, in priority order (superseded — see corrected P0-P3 list above)
+### [SUPERSEDED] 4. What to change, in priority order (superseded — see corrected P0-P3 list above)
 
-#### P0 — Correctness. Nothing should be published before these.
+#### [SUPERSEDED] P0 — Correctness. Nothing should be published before these.
 
 1. **Fix control locus construction** (`03_extract_loci.py`, `find_clean_controls`).
    A control should be a genuine short homopolymer (2–3 bp) inside a
@@ -549,7 +570,7 @@ basecaller/germline. Items 3-5 unchanged, carried forward verbatim above.]**
    Reservoir-sample to `max_loci_per_class` over the full scan instead of
    breaking early (F6). Same fix makes all three classes consistent.
 
-#### P1 — Statistics and reporting
+#### [SUPERSEDED] P1 — Statistics and reporting
 
 4. **Stop leading with the median.** Report the full ρ distribution and an
    explicit actionability fraction — e.g. "fraction of loci with ρ > 0.05" —
@@ -568,7 +589,7 @@ basecaller/germline. Items 3-5 unchanged, carried forward verbatim above.]**
    the pipeline reports no effect. Cheap, and it is the check that would have
    flagged F2 as a construction artifact rather than a finding.
 
-#### P2 — Scope, to make the result generalisable
+#### [SUPERSEDED] P2 — Scope, to make the result generalisable
 
 8. **Run more than one chromosome.** `scripts/download_data.sh` is already
    parameterised by `CHROM`; chr1, chr20, chrX gives size, GC, and ploidy
@@ -584,7 +605,7 @@ basecaller/germline. Items 3-5 unchanged, carried forward verbatim above.]**
 
 11. **Report G/C homopolymers separately** or state the A/T restriction (F7).
 
-#### P3 — Engineering
+#### [SUPERSEDED] P3 — Engineering
 
 12. **Performance.** ~3 s per locus, ~35 min per model per 900 loci, single
     core. `locus_posterior` runs `n_reads × n_hypotheses` independent forward
@@ -613,7 +634,7 @@ copy as a live TODO list — it is historical.]**
 
 ---
 
-### 5. Recommended framing for the paper (superseded)
+### [SUPERSEDED] 5. Recommended framing for the paper (superseded)
 
 The result supports a narrower claim than the draft makes, and it supports that
 claim well:
@@ -640,7 +661,7 @@ would have been visible.
 reflects the corrected model and the heterogeneous chr20/chr1 result rather
 than a single small-but-consistent effect.]**
 
-### 6. Minimum work to make this a defensible paper (superseded — done)
+### [SUPERSEDED] 6. Minimum work to make this a defensible paper (superseded — done)
 
 In dependency order:
 

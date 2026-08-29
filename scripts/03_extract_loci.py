@@ -23,7 +23,7 @@ the high-confidence BED that ships with the SEQC2 / Valle-Inclan call sets, and
 drop anything outside it. Without that mask your artifact class is
 contaminated with true positives and Table III is meaningless.
 """
-import argparse, random, sys, os
+import argparse, random, subprocess, sys, os, time
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
 import numpy as np
@@ -173,6 +173,21 @@ def build_loci(ref_fasta, bam_path, truth_vcf, mask_bed, chroms, flank=25,
     return loci
 
 
+def _git_commit():
+    try:
+        root = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+        out = subprocess.run(["git", "rev-parse", "HEAD"], cwd=root,
+                             capture_output=True, text=True, timeout=5)
+        if out.returncode == 0:
+            dirty = subprocess.run(["git", "status", "--porcelain"], cwd=root,
+                                   capture_output=True, text=True, timeout=5).stdout.strip()
+            sha = out.stdout.strip()
+            return sha + ("+dirty" if dirty else "")
+    except Exception:
+        pass
+    return "unknown"
+
+
 def main():
     p = argparse.ArgumentParser()
     p.add_argument("--ref", required=True)
@@ -198,8 +213,27 @@ def main():
                       a.flank, a.min_tract, a.max_per_class, a.seed)
     for k, v in loci.items():
         print(f"  {k:<10} {len(v)} loci")
-    np.savez_compressed(a.out, **{k: np.array(v, dtype=object) for k, v in loci.items()})
-    print(f"wrote {a.out}  ->  feed to rho_experiment.py --source real")
+
+    # Provenance: the loci archive on its own carries no record of how it was
+    # produced. Without this, reproducibility rests entirely on whoever ran
+    # the command writing --seed down somewhere else (e.g. RUN_COMMANDS.md) --
+    # a silent copy, rename, or re-run with different flags cannot be told
+    # apart from the original just by looking at the .npz file. Embed the
+    # arguments, code version, and wall-clock time directly in the archive.
+    meta = {
+        "seed": a.seed, "chroms": list(a.chroms), "max_per_class": a.max_per_class,
+        "min_tract": a.min_tract, "flank": a.flank,
+        "ref": os.path.basename(a.ref), "bam": os.path.basename(a.bam),
+        "truth_vcf": os.path.basename(a.truth_vcf),
+        "mask_bed": os.path.basename(a.mask_bed) if a.mask_bed else "",
+        "git_commit": _git_commit(),
+        "extracted_at_utc": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()),
+        "script": "scripts/03_extract_loci.py",
+    }
+    np.savez_compressed(a.out, meta=np.array([meta], dtype=object),
+                        **{k: np.array(v, dtype=object) for k, v in loci.items()})
+    print(f"wrote {a.out}  (seed={a.seed}, commit={meta['git_commit'][:12]})"
+         f"  ->  feed to rho_experiment.py --source real")
 
 
 if __name__ == "__main__":

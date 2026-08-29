@@ -252,7 +252,7 @@ Run date: 2026-07-28. Python 3.11.15, numpy 2.4.6, scipy 1.17.1, pysam 0.24.0.
 
 ---
 
-## Datasets downloaded
+## [SUPERSEDED] Datasets downloaded
 
 | What | Source | Size |
 |---|---|---|
@@ -276,7 +276,7 @@ chr20 is byte-identical between that and the full analysis set used here.
 
 ---
 
-## Steps 0–2 (no downloads)
+## [SUPERSEDED] Steps 0–2 (no downloads)
 
 - **Step 0 `00_validate.py` — 6/6 checks passed.** Includes C5, ρ = 1 − 1/|K|
   with no reads, and C4, the Proposition 1 bound.
@@ -288,7 +288,7 @@ chr20 is byte-identical between that and the full analysis set used here.
 
 ---
 
-## Step 3 — locus extraction
+## [SUPERSEDED] Step 3 — locus extraction
 
 ```
 python scripts/03_extract_loci.py --ref data/GRCh38.chr20.fa \
@@ -303,9 +303,14 @@ loci are restricted to regions GIAB actually interrogated). Median depth 51–54
 
 ---
 
-## Step 4 — Table III, real data
+## [SUPERSEDED] Step 4 — Table III, real data
 
 `--model E2 --require-call --mode diploid`, 300 loci/class, BCa 10⁴ resamples.
+
+**⚠️ SUPERSEDED TABLE — pre-fix genotype/VAF model and malformed control
+class. Do not cite. See "chr20 (primary chromosome — full E0/E1/E2 ablation)"
+above for the corrected E2 row: artifact 0.0022 (n=232), genuine 0.0036
+(n=298), control 0.2406 (n=3).**
 
 | Locus class | Median ρ | IQR | 95% CI | n | med depth |
 |---|---|---|---|---|---|
@@ -313,7 +318,9 @@ loci are restricted to regions GIAB actually interrogated). Median depth 51–54
 | Genuine frameshift indel | 0.0048 | [0.0000, 0.0947] | [0.0016, 0.0127] | 287 | 52 |
 | Clean high-complexity control | 0.1263 | [0.0021, 0.1784] | [0.0668, 0.1527] | 234 | 51 |
 
-**Falsification criterion 1: PRECONDITION FAILS.** Median ρ difference
+**Falsification criterion 1: PRECONDITION FAILS *(SUPERSEDED VERDICT — see
+"Primary confirmatory test" above for the corrected result, which differs by
+chromosome and model).*** Median ρ difference
 (artifact − genuine) = **−0.0031**, permutation p = **0.2417**. The difference
 runs the wrong way and is not significant.
 
@@ -335,7 +342,12 @@ divergence past ~10 bp.
 
 ---
 
-## Step 4 repeated — falsification criterion 3 (error-model ablation)
+## [SUPERSEDED] Step 4 repeated — falsification criterion 3 (error-model ablation)
+
+**⚠️ SUPERSEDED TABLE. Do not cite.** The corrected ablation is "Step 4 —
+Table III, real data, corrected model" above (chr20/chr1/chrX ×
+E0/E1/E2), which reaches FAILS on chr20 (all models) and HOLDS on chr1
+(E1, E2) — not a uniform "all three fail".
 
 | Model | ρ artifact | ρ genuine | ρ control | diff | p | verdict |
 |---|---|---|---|---|---|---|
@@ -343,7 +355,8 @@ divergence past ~10 bp.
 | E1 phred | 0.0012 (n=235) | 0.0011 (n=285) | 0.1563 (n=234) | +0.0001 | 0.8037 | fails |
 | E2 homopolymer | 0.0017 (n=250) | 0.0048 (n=287) | 0.1263 (n=234) | −0.0031 | 0.2417 | fails |
 
-All three fail. Context-aware error modelling does not rescue the precondition,
+*(All three "fail" above — superseded verdict, pre-fix model/control class.)*
+Context-aware error modelling does not rescue the precondition,
 and the ranking between E0/E1/E2 is not stable in sign — which is itself the
 answer to falsification criterion 3, obtained before any transformer was built.
 
@@ -353,7 +366,7 @@ comparable to the other two.
 
 ---
 
-## Step 4 repeated — control-class diagnostic
+## [SUPERSEDED] Step 4 repeated — control-class diagnostic
 
 Follow-up run after inspecting the extracted loci: step 4 re-run with the
 control class restricted to loci whose hypothesis set actually contains the
@@ -370,7 +383,7 @@ and genuine rows are identical between the two runs.
 
 ---
 
-## Step 5 — figures
+## [SUPERSEDED] Step 5 — figures
 
 - `results/fig_rho_vs_tract.png` — ρ vs tract length, coloured by class.
 - `results/fig_rho_distribution.png` — the same data as distributions.
@@ -378,7 +391,7 @@ and genuine rows are identical between the two runs.
 
 ---
 
-## What this means for the paper (superseded interpretation)
+## [SUPERSEDED] What this means for the paper (superseded interpretation)
 
 > **Read [`ANALYSIS.md`](ANALYSIS.md) before acting on the verdict below.** The
 > raw "PRECONDITION FAILS" result is confounded by tract length: genuine loci
