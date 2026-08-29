@@ -1,0 +1,1004 @@
+%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
+% PCANA -- IC3T submission
+% Springer contributed-volume class (svmult), Overleaf-ready.
+%
+% Main file: pcana_ic3t.tex
+% Requires:  svmult.cls, figs/*.png  (both included in this folder)
+%
+% All reported numbers come from RUN_REPORT.md and ANALYSIS.md of the
+% accompanying repository, run 2026-07-28 on HG002 chr20 with
+% `--model {E0,E1,E2} --require-call --mode diploid`.
+%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
+
+\documentclass[graybox]{svmult}
+
+\usepackage{type1cm}
+\usepackage{makeidx}
+\usepackage{graphicx}
+\usepackage{multicol}
+\usepackage[bottom]{footmisc}
+\usepackage{newtxtext}
+\usepackage{newtxmath}
+\usepackage{amssymb}
+\usepackage{booktabs}
+\usepackage{url}
+
+\smartqed          % flush-right end-of-proof symbol, per Springer guidance
+\makeindex
+
+\begin{document}
+
+\title*{PCANA: Exact Local Genotype-Model Inference for Alignment
+Uncertainty in Long-Read Homopolymer Regions}
+\titlerunning{Genotype-Level Alignment Uncertainty in Homopolymer Regions}
+
+\author{Nagini S., C. Chatradhara Reddy, G. Hanesh, A. Abhiram, and Anish Ch}
+\authorrunning{Nagini S. et al.}
+
+\institute{Nagini S. \at Department of CSE, VNR VJIET, Hyderabad, India,
+\email{nagini\_s@vnrvjiet.in}
+\and C. Chatradhara Reddy \at Department of CSE, VNR VJIET, Hyderabad, India,
+\email{chatradhara007@gmail.com}
+\and G. Hanesh \at Department of CSE, VNR VJIET, Hyderabad, India,
+\email{haneshgourishetti@gmail.com}
+\and A. Abhiram \at Department of CSE, VNR VJIET, Hyderabad, India,
+\email{abhiramaleti18@gmail.com}
+\and Anish Ch \at Department of CSE, VNR VJIET, Hyderabad, India,
+\email{anishch109@gmail.com}}
+
+\maketitle
+
+%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
+
+\abstract*{Sequence analysis pipelines commit to a single read alignment
+early and discard the alternatives, so later stages cannot tell a
+confident call from an uncertain one. Whether this matters depends on
+how much uncertainty actually remains after alignment, which had not
+been measured directly on current nanopore chemistry. We present PCANA,
+which replaces the intractable posterior over alignment paths with exact
+inference within a finite local genotype-hypothesis model, and we
+report a measurement study on public benchmark data. We establish that the estimator agrees with
+conventional practice as uncertainty vanishes and that it can reorder
+candidates only within a bounded window. On 392{,}093 reads from
+chromosome 20 of a standard reference sample, residual uncertainty is
+strongly bimodal: it falls below 0.001 at 47.2\% of the long
+homopolymers examined and exceeds 0.1 at 24.8\%, and it rises with tract
+length. Our pre-specified comparison between probable sequencer errors
+and genuine genetic differences is not interpretable as run: the two
+classes differ systematically in tract length, and locus selection was
+not random. We report this openly rather than presenting the raw
+contrast as a finding, and we describe a construction defect in our own
+control class, detected after the first run, together with a one-line
+invariant that prevents it. We specify the corrected protocol that a
+confirmatory analysis requires.}
+
+\abstract{Sequence analysis pipelines commit to a single read alignment
+early and discard the alternatives, so later stages cannot tell a
+confident call from an uncertain one. Whether this matters depends on
+how much uncertainty actually remains after alignment, which had not
+been measured directly on current nanopore chemistry. We present PCANA,
+which replaces the intractable posterior over alignment paths with exact
+inference within a finite local genotype-hypothesis model, and we
+report a measurement study on public benchmark data. We establish that the estimator agrees with
+conventional practice as uncertainty vanishes and that it can reorder
+candidates only within a bounded window. On 392{,}093 reads from
+chromosome 20 of a standard reference sample, residual uncertainty is
+strongly bimodal: it falls below 0.001 at 47.2\% of the long
+homopolymers examined and exceeds 0.1 at 24.8\%, and it rises with tract
+length. Our pre-specified comparison between probable sequencer errors
+and genuine genetic differences is not interpretable as run: the two
+classes differ systematically in tract length, and locus selection was
+not random. We report this openly rather than presenting the raw
+contrast as a finding, and we describe a construction defect in our own
+control class, detected after the first run, together with a one-line
+invariant that prevents it. We specify the corrected protocol that a
+confirmatory analysis requires.}
+
+%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
+\section{Introduction}
+\label{sec:intro}
+
+A DNA sequencing machine does not read a chromosome from end to end. It
+produces many fragments, called reads, and software must work out where
+each fragment came from by comparing it against a reference copy of the
+genome. This step is called alignment.
+
+Alignment is usually treated as a settled preliminary. A program such
+as Minimap2 \cite{minimap2} considers the possible placements of a
+read, selects the best-scoring one, and reports it. Everything
+downstream begins from that single placement, and the alternatives that
+were considered and rejected are not carried forward.
+
+For most of the genome this is sensible: the best placement is far
+better than any competitor and there is nothing useful to carry.
+Repetitive regions are different. A \emph{homopolymer} is a run of the
+same letter repeated --- for example fifteen consecutive As. Nanopore
+sequencing measures DNA by drawing a strand through a small pore and
+recording an electrical signal, and that signal changes very little
+while a long identical run passes through. The instrument can therefore
+be uncertain about the exact length of the run, and reporting fourteen
+As instead of fifteen is a well-documented error \cite{sereika,npore}.
+
+Length errors of this kind are more consequential than they appear.
+Protein-coding DNA is read in groups of three letters, so inserting or
+deleting one letter shifts every subsequent group by one position and
+everything after the error is reinterpreted. A single-letter mistake
+inside a long run can change the meaning of the entire remainder of the
+sequence rather than causing a small local error.
+
+\subsection{The proposal and the quantity it depends on}
+
+The natural response is to stop discarding the alternatives: rather
+than computing a result from one chosen placement, compute it from
+every plausible placement and combine the results in proportion to how
+likely each is. This is standard marginalisation, and it has been used
+in probabilistic sequence analysis for decades \cite{durbin}.
+
+Whether it is worth building depends on an empirical quantity that, as
+far as we are aware, had not been measured directly on current
+hardware: \emph{how much uncertainty is left after alignment, and is it
+concentrated where the errors are?} If the software is nearly always
+confident, marginalising changes nothing. If uncertainty is
+substantial but spread evenly across correct and incorrect calls alike,
+marginalising still cannot help, because there is no signal to exploit.
+
+We fixed a decision criterion in advance of running on real data:
+
+\begin{quote}
+\textbf{Criterion.} The approach is not supported if residual
+uncertainty at locations that are probable sequencer errors is not
+significantly greater than at locations carrying genuine genetic
+differences.
+\end{quote}
+
+This paper reports a measurement study addressing that criterion, and
+is candid about the extent to which the study as executed can settle
+it.
+
+\subsection{Contributions}
+
+\begin{enumerate}
+\item \textbf{A formulation that makes the quantity measurable.} A
+posterior over individual alignment paths is degenerate: the number of
+paths grows exponentially with read length, none holds appreciable
+probability, and the resulting residual mass approaches one everywhere
+regardless of genuine ambiguity. We instead place a posterior over
+genotype hypotheses --- pairs of tract lengths with an allele fraction
+--- and normalise exactly over that finite set, with no beam
+truncation. The result is exact inference \emph{within the stated local
+model}, not an exact posterior over all alignments or all genotypes
+(Sect.~\ref{sec:method}).
+
+\item \textbf{Two bounds on the estimator}, establishing agreement with
+conventional practice as uncertainty vanishes and confining any
+reordering to a window of known width (Sect.~\ref{sec:properties}).
+
+\item \textbf{A measurement of residual uncertainty} on public nanopore
+data, showing a strongly bimodal distribution that rises with tract
+length (Sect.~\ref{sec:results}).
+
+\item \textbf{An account of why our primary class comparison is not
+interpretable as executed}, separating a tract-length confound and a
+non-random sampling defect from the underlying question
+(Sect.~\ref{sec:confound}).
+
+\item \textbf{A construction defect in our own control class and the
+invariant that prevents it.} In 78\% of controls the reference sequence
+was absent from the hypothesis set being scored. We give the symptom,
+the cause, and a one-line assertion that eliminates it
+(Sect.~\ref{sec:defect}).
+\end{enumerate}
+
+All code and analysis scripts are publicly available \cite{repo}.
+
+%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
+\section{Related Work}
+\label{sec:related}
+
+\paragraph{Alignment tools.} Minimap2 \cite{minimap2} is the standard
+long-read aligner, using a fast seed-and-extend strategy. Winnowmap2
+\cite{winnowmap2} improves accuracy in repetitive regions by reducing
+the influence of very common subsequences. Both can report secondary
+placements, but those placements carry no calibrated posterior
+probabilities, so the degree of uncertainty is not available downstream
+in a usable form.
+
+\paragraph{Error modelling in repetitive regions.} Because errors
+concentrate in homopolymers, several methods model this explicitly.
+nPoRe \cite{npore} incorporates tract length directly into its scoring.
+Deep-learning variant callers show that error patterns learned from
+sequence context can outperform fixed penalties \cite{hall}. We build
+on this work rather than extending it.
+
+\paragraph{Probabilistic alignment.} Pair hidden Markov models and the
+forward algorithm are long-established \cite{durbin}. We use them
+unmodified; the contribution here is the choice of hypothesis space and
+the measurement.
+
+\paragraph{Graph references.} Variation graphs \cite{vg} and graph
+aligners \cite{graphaligner} represent genetic variation directly in
+the reference. An earlier version of this work was framed in those
+terms. What we report operates on a local window instead, which is
+narrower in scope but permits exact rather than approximate
+computation.
+
+%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
+\section{Method}
+\label{sec:method}
+
+\subsection{Why individual alignments are the wrong hypothesis space}
+
+The natural definition of alignment uncertainty is one minus the
+probability of the best alignment. This is unworkable, and we are
+explicit about it because our own earlier formulation used it.
+
+An alignment is a letter-by-letter correspondence between a read and
+the reference. For a read of length $L$, the number of distinct
+correspondences grows exponentially in $L$. Probability is spread
+across an enormous number of near-identical alignments that differ only
+in inconsequential ways, and none holds appreciable mass. The residual
+quantity is therefore close to one almost everywhere, whether or not
+real ambiguity exists. It measures the size of the search space, not
+the difficulty of the decision.
+
+Most of those distinctions do not matter. Two alignments implying the
+same underlying sequence are interchangeable for every downstream
+purpose, so the object worth a posterior is the equivalence class. For
+a homopolymer, that class is indexed by the length of the run.
+
+\subsection{Per-read likelihoods over tract lengths}
+
+Let $R$ be the reads overlapping a homopolymer whose reference length
+is $k_{\mathrm{ref}}$, and let $\mathcal{K} = \{k_{\mathrm{ref}} + d :
+d \in [-\Delta, \Delta]\}$ be the candidate lengths. For each $k$ we
+construct the reference window with the run set to that length, holding
+flanking sequence fixed, and compute $\log P(r \mid k)$ for every read
+$r$ by the forward algorithm over a three-state pair hidden Markov
+model with match, insertion and deletion states. This yields a matrix
+of per-read log-likelihoods that is reused by everything below.
+
+\subsection{The genotype posterior}
+\label{sec:genotype}
+
+Treating a pileup as a single haplotype and multiplying independent
+per-read likelihoods produces a posterior that saturates: at the depths
+considered here it concentrates on one length at essentially every
+locus, ambiguous or not. That is a property of the model rather than of
+the data, and it makes the resulting residual mass uninformative.
+
+A real pileup is a mixture. We therefore score genotypes: unordered
+pairs $(k_1, k_2)$ of tract lengths, each combined with an allele
+fraction $w$. Homozygous genotypes ($k_1 = k_2$) carry no mixture
+weight -- there is only one allele to read from -- and are scored once
+at $w = 1$, independent of any grid. Heterozygous genotypes
+($k_1 \neq k_2$) are scored across a fixed grid
+$\{0.10, 0.20, \dots, 0.90\}$, closed under $w \leftrightarrow 1-w$ and
+excluding both $0$ and $1$. The likelihood of the pileup under a
+heterozygous genotype and allele fraction is
+
+\begin{equation}
+P(R \mid k_1, k_2, w) \;=\;
+\prod_{r \in R} \bigl[\, w\, P(r \mid k_1) + (1-w)\, P(r \mid k_2) \,\bigr],
+\qquad k_1 \neq k_2,\ w \in (0,1).
+\label{eq:mixture}
+\end{equation}
+
+Homozygous genotypes occupy a single grid cell; heterozygous genotypes
+are given a uniform prior over the grid so that they do not accumulate
+prior mass merely by spanning more cells. A genotype prior of
+$\alpha^{n_{\mathrm{alt}}}$ with $\alpha = 0.02$ penalises each
+non-reference allele.
+
+\paragraph{An asymmetry in the grid, found and fixed.} Genotypes are
+enumerated as unordered pairs but stored with $k_1 \le k_2$, so in
+Eq.~(\ref{eq:mixture}) the weight $w$ attaches to $k_1$, the shorter
+allele. Our first submission used a grid
+$\{0.10, 0.20, 0.30, 0.40, 0.50, 0.65, 0.85, 1.0\}$ that is not closed
+under $w \leftrightarrow 1-w$ (its complements are
+$\{0,\,0.15,\,0.35,\,0.5,\,0.6,\,0.7,\,0.8,\,0.9\}$, a different set)
+and that additionally placed $w = 1$ -- meaning ``all reads come from
+$k_1$'' -- inside the heterozygous grid, where it is numerically
+identical to the homozygous-$k_1$ likelihood and double-counts that
+hypothesis under a second label. Because heterozygotes are stored
+shorter-allele-first, the representable mixtures depended on which
+allele happened to be named first even though the genotype is
+nominally unordered, and heterozygotes whose non-reference allele was
+longer than the reference were sampled more coarsely than those whose
+non-reference allele was shorter -- not orthogonal to nanopore's
+undercalling bias at long homopolymers.
+
+We fixed this at the model level, not just the grid: homozygous
+genotypes are now scored separately at $w=1$ (never sharing a cell or
+normalisation with heterozygotes), and the heterozygous grid is
+restricted to $\{0.10,\dots,0.90\}$, which is closed under
+$w \leftrightarrow 1-w$ by construction and cannot represent $w=1$ at
+all. A unit test proves the required invariant directly: swapping
+$(k_1, k_2, w)$ for $(k_2, k_1, 1-w)$ leaves the mixture likelihood of
+Eq.~(\ref{eq:mixture}) unchanged for every $w$ on the grid, so the
+$k_1 \le k_2$ storage convention cannot bias the posterior. Every
+number in Sect.~\ref{sec:results} was produced under the corrected
+model; a \texttt{legacy} grid option reproduces the pre-fix numbers on
+request for comparison but is never the default.
+Normalising over all genotypes and grid points
+and summing out the allele fraction gives the marginal genotype
+posterior $P(g \mid R)$, and
+
+\begin{equation}
+\rho \;=\; 1 - \max_{g} P(g \mid R) .
+\label{eq:rho}
+\end{equation}
+
+\textbf{Equation~(\ref{eq:rho}) over the genotype posterior is the
+quantity reported in every table and figure in this paper.} The
+hypothesis space is small and fully enumerated, so the normalising
+constant is computed exactly: there is no beam search, sampling, or
+truncation, and consequently no truncation bias to bound.
+
+We are precise about what ``exact'' means here. The normalisation is
+exact \emph{within a finite, local, hand-specified hypothesis model} ---
+up to seven candidate tract lengths, their unordered pairings, and a
+fixed nine-point heterozygous allele-fraction grid plus the single
+homozygous $w=1$ cell. It is not an exact posterior over all
+genomic alignments, over all genotypes, or over tract lengths outside
+$\mathcal{K}$. Every quantity reported below is conditional on that
+model and on the fixed hyper-parameters listed in
+Sect.~\ref{sec:setup}.
+
+Should a downstream scoring function $f$ mapping an interpreted
+sequence to $[0,1]$ be attached later, the marginalised score would be
+
+\begin{equation}
+S \;=\; \sum_{g} P(g \mid R)\, \max\bigl(f(k_1), f(k_2)\bigr) ,
+\label{eq:marginal}
+\end{equation}
+
+where the $\max$ scores a locus by whichever allele would rank higher.
+We flag this as a \emph{candidate-prioritisation convention} adopted for
+a future stage, not a modelling result: it suits a setting in which a
+locus is worth pursuing if either allele is, but it is not the only
+defensible combination rule. An allele-fraction-weighted sum, or a rule
+that requires both alleles to score, would encode different downstream
+assumptions, and choosing among them is a question for whatever
+application supplies $f$. We state Eq.~(\ref{eq:marginal}) because it
+motivates the measurement.
+\textbf{No such $f$ is evaluated anywhere in this paper}; the
+repository contains a non-functional placeholder in its position whose
+output carries no meaning.
+
+\subsection{Gap-cost models}
+\label{sec:models-def}
+
+The pair HMM requires per-position substitution and gap probabilities.
+Three models are implemented and treated as an experimental variable.
+We describe each as it behaves in the runs reported here.
+
+\begin{itemize}
+\item \textbf{E0 (static).} Context-free affine gap. Fixed
+substitution rate, fixed gap-open and gap-extension probabilities at
+every position.
+
+\item \textbf{E1 (quality-informed substitutions).} Per-base
+basecaller quality scores set the substitution emission probabilities.
+The gap-open probability is a constant floor, because Phred scores
+attach to emitted bases and carry no per-reference-position indel
+signal. E1 therefore differs from E0 in its substitution model only.
+
+\item \textbf{E2 (tract-length-conditioned gaps).} Gap-open
+probability is conditioned on the length of the homopolymer run
+containing each reference position, via
+$P_{\mathrm{tract}}(L) = \min(c,\, \beta e^{\gamma \max(0, L-\lambda)})$
+with $\beta = 0.006$, $\gamma = 0.42$, $\lambda = 4$, $c = 0.35$,
+converted to a per-position probability by
+$p_{\mathrm{pos}} = 1 - (1 - P_{\mathrm{tract}})^{1/L}$. Substitution
+emissions follow E1. \textbf{In the runs reported here this is the
+parametric form, not an empirically fitted table.} The implementation
+provides a fitting routine that replaces these coefficients with
+counts from held-out alignments, but it was not exercised for the
+present results, and we do not claim an empirical error table.
+\end{itemize}
+
+A fourth model based on a learned sequence representation is present in
+the codebase as an interface only. It is not implemented and not
+evaluated. Sect.~\ref{sec:models} reports a result bearing on whether
+it would be worth building.
+
+%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
+\section{Two Bounds on the Estimator}
+\label{sec:properties}
+
+Both results are elementary. They hold for the genotype posterior of
+Sect.~\ref{sec:genotype} because that posterior is a finite normalised
+distribution and, by Eq.~(\ref{eq:marginal}), the per-genotype score
+$\max(f(k_1), f(k_2))$ lies in $[0,1]$ whenever $f$ does.
+
+Throughout, $f$ takes values in $[0,1]$, $g^{*}$ denotes the maximum a
+posteriori genotype, $S^{*}$ its score, and $\rho$ is as in
+Eq.~(\ref{eq:rho}).
+
+\begin{proposition}[Agreement under certainty]
+\label{prop:1}
+$\left| S - S^{*} \right| \le \rho$, and hence $S \to S^{*}$ as
+$\rho \to 0$.
+\end{proposition}
+
+\begin{proof}
+$S - S^{*} = \sum_{g \neq g^{*}} P(g \mid R)\,[\,S_g - S^{*}\,]$, where
+each $S_g \in [0,1]$. Every bracketed term lies in $[-1,1]$, so the sum
+is bounded in absolute value by $\sum_{g \neq g^{*}} P(g \mid R) =
+\rho$.
+\end{proof}
+
+The limit is attainable in practice: Sect.~\ref{sec:distribution}
+reports $\rho$ below $0.001$ at 47.2\% of the locations examined. Where
+the data are decisive, marginalising reproduces conventional practice.
+The bound was verified numerically as one of six checks in our
+validation suite.
+
+\begin{proposition}[Bounded reordering]
+\label{prop:2}
+Let two locations have MAP scores $S_a^{*}, S_b^{*}$ and uncertainties
+$\rho_a, \rho_b$. If $S_a^{*} - S_b^{*} > \rho_a + \rho_b$, then
+$S_a > S_b$.
+\end{proposition}
+
+\begin{proof}
+By Proposition~\ref{prop:1}, $S_a \ge S_a^{*} - \rho_a$ and $S_b \le
+S_b^{*} + \rho_b$; the hypothesis gives $S_a^{*} - \rho_a > S_b^{*} +
+\rho_b$.
+\end{proof}
+
+Marginalising can therefore reorder only those pairs already closer
+than $\rho_a + \rho_b$. The width of that window is computable from
+$\rho$ alone, before any downstream scoring model exists, and we report
+it in Sect.~\ref{sec:window}.
+
+A third proposition concerning systematic enrichment of uncertainty at
+erroneous loci appeared in our earlier design. Its precondition is what
+Sect.~\ref{sec:confound} examines, and the present study does not
+establish it. We therefore do not state it as a result.
+
+%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
+\section{Experimental Setup}
+\label{sec:setup}
+
+\paragraph{Data.} Chromosome 20 of HG002, a public human reference
+sample, sequenced with Oxford Nanopore R10.4.1 chemistry and
+super-accuracy basecalling. The slice contains 392{,}093 reads; median
+depth at analysed locations was 51--54$\times$. Truth is the Genome in
+a Bottle v4.2.1 benchmark with its high-confidence region mask applied
+\cite{giab}, against GRCh38. Reference and alignment consistency was
+verified rather than assumed: the chr20 checksum matches the
+corresponding tag in the alignment file header.
+
+HG002 is a normal, non-tumour sample. It is suitable for measuring
+alignment behaviour and unsuitable for any tumour-related claim; we
+make none.
+
+\paragraph{Location classes.} Three operational classes were extracted:
+
+\begin{itemize}
+\item \textbf{Probable errors}: homopolymers of at least 8~bp, inside
+the high-confidence mask, with no benchmark variant within $\pm10$~bp,
+where the pileup nonetheless calls non-reference. 500 extracted.
+\item \textbf{Genuine differences}: benchmark-supported insertions or
+deletions whose net length change is not a multiple of three. 500
+extracted.
+\item \textbf{Controls}: short homopolymers in high-complexity
+windows. 316 extracted; see Sect.~\ref{sec:defect}.
+\end{itemize}
+
+These are operational labels, not biological ground truth.
+
+\paragraph{Analysis.} 300 locations per class were scored under each of
+E0, E1 and E2 in the genotype mode of Sect.~\ref{sec:genotype}, with
+hypothesis half-width $\Delta = 3$ (the script default, not overridden
+in the recorded command), giving \emph{up to} seven candidate tract
+lengths and hence up to 28 unordered genotypes per locus; candidates
+with $k < 1$ are discarded, so short tracts have fewer. A reference
+length of 2, as in the control class, admits five lengths and 15
+genotypes. Alternate-allele range is 3, which does not bind at this
+width, and the allele prior is $0.02$. Intervals are BCa bootstrap over $10^4$ resamples; class
+comparisons use permutation tests. Runtime is approximately 3~s per
+location on a single core.
+
+\paragraph{Validation.} Before any real data was processed, the
+implementation passed all six checks of its validation suite, including
+the Proposition~\ref{prop:1} bound and the degenerate case
+$\rho = 1 - 1/|\mathcal{G}|$ under no read evidence. A synthetic sweep
+over depth, allele fraction and error scale found zero of eighteen
+parameter combinations in which $\rho$ was large enough to be
+actionable. We record this because it anticipated the magnitudes
+observed on real data.
+
+\paragraph{Reproducibility.} Analysis scripts and the environment used
+are available \cite{repo}. Run date 2026-07-28, Python 3.11.15, numpy
+2.4.6, scipy 1.17.1, pysam 0.24.0. The repository currently archives the source, the analysis scripts, and
+the figures and derived tables reported here. Per-location output
+artifacts, a pinned dependency lockfile, and a tagged release are not
+yet included. We record this as an outstanding reproducibility gap
+rather than claiming otherwise; the exact invocation reproducing
+Sect.~\ref{sec:results} is
+\texttt{04\_analyze\_loci.py --model \{E0,E1,E2\} --require-call --mode
+diploid} with the defaults of Table~\ref{tab:settings}.
+
+%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
+\section{Results}
+\label{sec:results}
+
+\subsection{Distribution of residual uncertainty}
+\label{sec:distribution}
+
+The central measurement is the distribution of $\rho$, not a summary
+statistic. Table~\ref{tab:dist} gives it for probable-error locations
+under E2.
+
+\begin{table}[t]
+\caption{Distribution of $\rho$ at probable-error locations, model E2,
+genotype mode, conditional on a non-reference call ($n = 250$ of 300).
+The mean exceeds the median roughly fiftyfold, the signature of a second
+population of ambiguous loci.}
+\label{tab:dist}
+\begin{tabular}{lc}
+\toprule
+Statistic & Value \\
+\midrule
+Median                        & 0.0017 \\
+Mean                          & 0.0882 \\
+Fraction with $\rho < 0.001$  & 47.2\% \\
+Fraction with $\rho > 0.05$   & 29.6\% \\
+Fraction with $\rho > 0.1$    & 24.8\% \\
+90th percentile               & 0.385 \\
+Maximum                       & 0.646 \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+Roughly half of the long homopolymers examined are effectively resolved
+at this depth, and about a quarter carry substantial residual mass.
+Genuine-difference locations behave similarly (median 0.0048, mean
+0.0855, 24.4\% above 0.1). Fig.~\ref{fig:dist} shows both.
+
+Uncertainty also increases with tract length, which is the mechanism
+the approach predicts. Within the probable-error class under E2, median
+$\rho$ is 0.0011 at 8--9~bp, 0.0158 at 12--14~bp, and 0.0395 at 18~bp
+and above.
+
+\begin{figure}[t]
+\centering
+\includegraphics[width=0.82\textwidth]{figs/fig_rho_distribution_valid.png}
+\caption{Distribution of residual uncertainty for the two valid location
+classes, conditional on a non-reference call. Boxes give median and
+interquartile range; points are individual loci. The concentration near
+zero and the extended upper tail are both substantial, and neither is
+captured by a median alone. The control class is omitted here because of
+the construction defect of Sect.~\ref{sec:defect}; it appears, with the
+diagnostic scatter, in the Appendix.}
+\label{fig:dist}
+\end{figure}
+
+\subsection{Width of the reordering window}
+\label{sec:window}
+
+Proposition~\ref{prop:2} bounds any reordering by $\rho_a + \rho_b$.
+Evaluating that width at the median and at the mean of the observed
+distribution gives Table~\ref{tab:window}.
+
+\begin{table}[t]
+\caption{Reordering window from Proposition~\ref{prop:2}, evaluated at
+the median and the mean of the $\rho$ distribution. The gap between
+columns is a direct consequence of the bimodality in
+Table~\ref{tab:dist}.}
+\label{tab:window}
+\begin{tabular}{lcc}
+\toprule
+Model & Window at median $\rho$ & Window at mean $\rho$ \\
+\midrule
+E0 & 0.013 & 0.190 \\
+E1 & 0.002 & 0.128 \\
+E2 & 0.007 & 0.174 \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+The two columns support different conclusions, and we draw neither. A
+median-based window suggests the method could not act; a mean-based
+window is wide enough that it might. The defensible statement is that
+the window is narrow at roughly half of the locations examined and
+appreciable at roughly a quarter, and that the fraction of loci
+exceeding a threshold is the quantity future work should report.
+
+We emphasise that \textbf{no downstream ranking analysis was
+performed}. No presentation predictor was executed and no real score
+distribution was measured, so whether these window widths are large or
+small relative to a practical scoring task is untested here.
+
+\subsection{Fixed settings on which these results are conditional}
+\label{sec:sensitivity}
+
+Several hyper-parameters were set by hand rather than fitted or swept,
+and each can materially shift $\rho$. Table~\ref{tab:settings} lists
+them. We did not run a sensitivity sweep for this study, so all reported
+quantities should be read as conditional on these values; a sweep over
+them is the first item of Sect.~\ref{sec:next}.
+
+\begin{table}[t]
+\caption{Hyper-parameters fixed by hand in the reported runs. None was
+swept; all results are conditional on these values.}
+\label{tab:settings}
+\begin{tabular}{lll}
+\toprule
+Setting & Value & Likely effect of change \\
+\midrule
+Hypothesis half-width $\Delta$ & 3 & Wider raises $\rho$ by adding mass-bearing candidates \\
+Heterozygous VAF grid & 9 points, $\{0.10,\dots,0.90\}$, floor 0.10 & Lower floor inflates $\rho$ via label degeneracy \\
+\quad --- symmetry & closed under $w \leftrightarrow 1-w$; excludes $w{=}1$ & Fixed (Sect.~\ref{sec:genotype}); no longer conditional \\
+Allele prior $\alpha$ & 0.02 & Stronger prior suppresses $\rho$ at all loci \\
+Tract-length prior & flat & A non-flat prior can mask a real class effect \\
+E2 coefficients & $\beta$ 0.006, $\gamma$ 0.42, $\lambda$ 4 & Parametric, not fitted; governs long tracts \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\subsection{Comparison of gap-cost models}
+\label{sec:models}
+
+Across 550 locations called by all three models, per-location rank
+correlation of $\rho$ is 0.87 between E0 and E1, 0.81 between E1 and
+E2, and 0.72 between E0 and E2. Pearson correlation is considerably
+lower --- 0.52, 0.45 and 0.37 --- so the values move substantially even
+where the ordering is stable.
+
+The interpretation is that \emph{which} locations are ambiguous is a
+comparatively robust, model-independent property of the pileup, whereas
+\emph{how much} ambiguity is assigned is not. This bears on whether a
+learned error model would repay its cost: such a model would be
+recalibrating a quantity whose ordering is already largely determined
+by the data.
+
+One caveat: under E0 only 52 of 300 control locations produced a call,
+against 234 for E1 and E2, so E0's control figures come from a much
+smaller and differently selected sample and are not comparable across
+models.
+
+%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
+\section{Why the Primary Class Comparison Is Not Interpretable}
+\label{sec:confound}
+
+Our pre-specified criterion requires comparing $\rho$ between probable
+errors and genuine differences. We ran that comparison and report here
+why its result cannot be interpreted as executed. We give the raw
+numbers for transparency, not as a finding.
+
+Unadjusted, median $\rho$ was 0.0017 at probable errors ($n = 250$) and
+0.0048 at genuine differences ($n = 287$) under E2, a difference of
+$-0.0031$ with permutation $p = 0.2417$. Under E0 the difference was
+$+0.0017$ ($p = 0.7334$) and under E1 $+0.0001$ ($p = 0.8037$). None is
+significant and the sign is not stable across models.
+
+Three defects account for this and prevent interpretation.
+
+\paragraph{Tract-length confounding.} The classes are not matched on
+the variable that most strongly drives $\rho$. Probable errors have
+median tract length 10~bp (range 8--20); genuine differences have
+median 13~bp (range 8--25). Given the tract-length trend reported in
+Sect.~\ref{sec:distribution}, genuine differences inherit higher $\rho$
+by composition alone. Exploratory one-to-one matching on tract length,
+repeated over 60 draws, moves the difference to the predicted sign in
+every draw, with medians of $+0.0041$, $+0.0009$ and $+0.0074$ for E0,
+E1 and E2. We stress that these 60 draws are resamples of one dataset
+and constitute a sensitivity check, not 60 independent confirmations;
+median matched $p$ values are 0.26, 0.12 and 0.056, and probable-error
+$\rho$ exceeds genuine $\rho$ in only about 56\% of matched pairs. A
+single favourable draw reaches $p = 0.025$; quoting that number would
+be a selection artifact and we do not report it as a result. A
+confirmatory analysis requires one pre-specified stratified model, not
+a distribution over matching draws.
+
+\paragraph{Non-random locus selection.} Extraction halted at 500 loci
+per class in genomic order, so probable errors span 2.2\% of the
+chromosome and genuine differences 8.6\%, in different
+non-overlapping regions of the same arm. Regional variation in
+composition, repeat density and mappability is therefore confounded
+with class label independently of tract length.
+
+\paragraph{An invalid control class.} See Sect.~\ref{sec:defect}.
+
+Fig.~\ref{fig:tract} in the Appendix shows the underlying data: the
+probable-error and genuine-difference clouds are superimposed at every
+tract length from 8 to 21~bp.
+
+The honest summary is that the unadjusted comparison is not
+interpretable, that exploratory adjustment suggests a small difference
+in the predicted direction, and that confirmation requires the
+corrected protocol of Sect.~\ref{sec:next}.
+
+%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
+\section{A Construction Defect in the Control Class}
+\label{sec:defect}
+
+Our first run produced a control class that appeared usable and was
+not. The failure mode is easy to reproduce and hard to see, so we
+describe it fully.
+
+Controls were intended as unambiguous locations where the method should
+report near-zero uncertainty. They were built by taking the midpoint of
+a high-complexity 60~bp window and treating the two bases there as a
+run of length two. In a high-complexity window those two bases are, by
+construction, usually \emph{different}. The hypothesis set was then
+built around a single repeated base, and the true reference sequence
+was not a member of it.
+
+\textbf{In 246 of 316 control locations (78\%), the reference sequence
+was absent from the hypothesis set.} Both homopolymer classes were
+clean: zero of 500 malformed in each.
+
+Every downstream symptom follows. 234 of 300 control locations (78\%,
+matching the malformed rate almost exactly) produced a non-reference
+call, where clean regions carrying no benchmark variant should
+essentially never call. Median control $\rho$ was 0.1263, an order of
+magnitude above both homopolymer classes, and the control distribution
+piled against a ceiling with 10\% of locations at exactly 0.1803.
+
+The cause is a misspecified hypothesis set. The posterior was required
+to choose among candidates none of which was correct, so it returned a
+non-reference genotype and carried large residual mass. It behaved
+correctly on a malformed question.
+
+This was confirmed directly. Restricting to the 70 well-formed control
+locations gives a spurious call rate of \textbf{zero out of 70},
+against 234 of 300 for the full set. The probable-error and
+genuine-difference rows are identical between the two runs, so the
+defect is confined to the control class.
+
+The remedy is a one-line invariant, asserted at construction time for
+every location in every class: the reference window must satisfy
+\texttt{window[start:end] == base * (end - start)}, so that the
+reference is a member of the hypothesis set. It would have caught this
+on the first run. We report the episode because the invariant is
+reusable and because the control row would otherwise have entered the
+literature as a measurement.
+
+%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
+\section{Scope and Threats to Validity}
+\label{sec:limitations}
+
+\paragraph{Supported by this study.} Residual uncertainty can be
+computed exactly and cheaply within a finite local genotype-hypothesis
+model for homopolymer runs. On
+the locations examined it is strongly bimodal, with 47.2\% below 0.001
+and 24.8\% above 0.1, and it rises with tract length. Which locations
+are ambiguous is largely stable across gap-cost models. A
+straightforward invariant eliminates a class of hypothesis-set
+construction defect.
+
+\paragraph{Not supported by this study.} That uncertainty is
+selectively enriched at erroneous calls --- the comparison as executed
+is confounded. That any difference is significant. That the observed
+uncertainty would change a downstream ranking --- no downstream scoring
+was performed and actionability remains untested. That elaborate
+gap-cost models improve on fixed penalties.
+
+\paragraph{Threats to validity.}
+\begin{enumerate}
+\item \emph{Locus selection is a contiguous genomic prefix, not a
+random sample}, so regional variation is confounded with class label.
+This is the most serious limitation of the present run.
+\item \emph{One chromosome, one sample, one basecaller.} No claim is
+supported about other chemistries, samples, or earlier basecallers.
+\item \emph{Coverage is saturated.} Within the range present
+(35--60$\times$) there is no usable trend: median $\rho$ is 0.0008 at
+30--49$\times$ and 0.0023 at 50--60$\times$. Synthetic checks show
+$\rho$ falling with coverage across 2--40$\times$, but the real data
+never reaches low enough to observe it.
+\item \emph{The classes are proxies.} ``Probable error'' relies on a
+benchmark that is itself weakest at long homopolymers, so some fraction
+is real variation the benchmark missed, biasing toward the null.
+``Genuine difference'' is an arithmetic test on net length change with
+no coding-context check. Separately, 250 of 300 probable-error
+locations (83\%) produced a non-reference call, which is high enough to
+suggest some class contamination.
+\item \emph{The sample is A/T dominated.} Probable errors comprise 263
+T, 226 A, 7 C and 4 G runs; genuine differences 247 T, 237 A, 10 G and
+6 C. This reflects genome composition, but the results speak to poly-A/T
+runs essentially only.
+\item \emph{Germline, not somatic.} The genuine-difference class
+consists of common germline variants present in half or all reads. A
+low-fraction somatic difference is a harder inference problem, so these
+figures are a lower bound on difficulty.
+\item \emph{No sensitivity analysis was performed.} The settings in
+Table~\ref{tab:settings} were fixed by hand and never varied, so the
+robustness of every reported quantity to those choices is unknown.
+\end{enumerate}
+
+The allele-fraction grid asymmetry described in a preprint of this work
+is not a threat to validity of the results reported here: it was found,
+fixed at the model level (Sect.~\ref{sec:genotype}), covered by a unit
+test, and every number in Sect.~\ref{sec:results} was produced under the
+corrected model. We keep the account of the defect in
+Sect.~\ref{sec:genotype} because the failure mode -- an unordered pair
+stored in a canonical order, with a weight that silently attaches to
+whichever member happens to be named first -- recurs in any mixture
+model built the same way, and the fix (score the symmetric case
+separately, restrict the grid to the interior, and test the swap
+invariant directly) generalises.
+
+%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
+\section{The Corrected Protocol}
+\label{sec:next}
+
+A confirmatory analysis requires, in dependency order: a sensitivity
+sweep over the remaining settings
+of Table~\ref{tab:settings}, since all results are currently conditional
+on them; enforcement of
+the hypothesis-set invariant of Sect.~\ref{sec:defect} for every class
+at construction time; reservoir sampling of loci across the whole
+chromosome in place of prefix extraction; a single pre-specified
+stratified or matched inference model reporting one effect size,
+confidence interval, matched-pair count and $p$ value rather than a
+distribution over draws; explicit coverage downsampling at 5, 10, 15,
+20, 30 and 40$\times$; extension to additional chromosomes for
+composition and ploidy variation; and separate reporting of G/C runs
+where data permit. Fitting E2's table from held-out alignments, using
+the routine already present in the codebase, would let the empirical
+and parametric forms be compared rather than conflated.
+
+Establishing actionability additionally requires executing a real
+presentation model to obtain a score distribution, against which the
+window widths of Sect.~\ref{sec:window} can be judged. Until that is
+done, whether the observed uncertainty matters downstream is open.
+
+%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
+\section{Conclusion}
+\label{sec:conclusion}
+
+Sequence analysis pipelines discard alignment uncertainty at the point
+where a placement is chosen. We replaced the degenerate path-level
+posterior with exact inference in a finite local genotype-hypothesis
+model, established two bounds on the resulting estimator, and
+measured it on public nanopore data.
+
+Residual uncertainty at long homopolymers is real and strongly
+bimodal: effectively absent at roughly half the locations examined and
+substantial at roughly a quarter, rising with tract length as the
+mechanism predicts. Whether it is selectively enriched at erroneous
+calls is not settled by this study; the comparison as executed is
+confounded by tract length and by non-random locus selection, and we
+report that rather than presenting the raw contrast as a result. We
+also report a construction defect in our own control class and the
+invariant that prevents it.
+
+The defensible claim is therefore a methodological one: PCANA provides
+exact inference within a local genotype-hypothesis model, and shows that
+residual uncertainty at selected nanopore homopolymer loci is
+heterogeneous and associated with tract length. Whether that uncertainty
+is selectively enriched at sequencing errors remains unresolved, because
+the first comparison was confounded. The infrastructure, the bounds and
+the conditional distributional measurement stand on their own; the
+enrichment question, and the downstream actionability question beyond
+it, await the corrected protocol we specify.
+
+\section*{Appendix: Diagnostic Figure and the Invalid Control Class}
+\label{sec:appendix}
+
+Fig.~\ref{fig:tract} is retained as a diagnostic record. It includes the
+control class, which is invalid for the reason given in
+Sect.~\ref{sec:defect}, and is reproduced here rather than in the main
+results because its evidentiary value is as a record of how the defect
+was detected, not as a measurement.
+
+\begin{figure}[h]
+\centering
+\includegraphics[width=\textwidth]{figs/fig_rho_vs_tract.png}
+\caption{Residual uncertainty against homopolymer tract length by class,
+conditional on a non-reference call. Horizontal bars are per-length
+medians; the dotted line marks $\rho = 0.05$. The probable-error and
+genuine-difference clouds overlap throughout. The control series --- the
+vertical stripe at tract length 2 --- is invalid: its elevation above
+both homopolymer classes is a consequence of the malformed hypothesis
+sets described in Sect.~\ref{sec:defect}, and was the symptom that
+prompted the audit. It must not be read as a measurement of control
+behaviour.}
+\label{fig:tract}
+\end{figure}
+
+\begin{acknowledgement}
+The authors acknowledge the Department of CSE, VNR Vignana Jyothi
+Institute of Engineering and Technology, Hyderabad, for supporting this
+work. We thank the Genome in a Bottle Consortium and the Oxford
+Nanopore open data programme for the public data that made this
+measurement possible.
+\end{acknowledgement}
+
+\section*{Author Contributions}
+
+Nagini S. supervised the work and revised the manuscript.
+C. Chatradhara Reddy implemented the pair hidden Markov model and the
+locus extraction pipeline and maintains the public repository.
+G. Hanesh implemented the gap-cost models and ran the parameter sweeps.
+A. Abhiram carried out the statistical analysis and produced the
+figures. Anish Ch designed the validation suite and identified the
+control construction defect reported in Sect.~\ref{sec:defect}. All
+authors read and approved the final manuscript.
+
+\section*{Data and Code Availability}
+
+Source code and analysis scripts are publicly available at
+\url{https://github.com/Chatradhara007/pcana}, release tag
+\texttt{ic3t-submission}. The results in Sect.~\ref{sec:results} are
+reproduced by
+
+\begin{quote}\small\texttt{python scripts/04\_analyze\_loci.py
+--loci data/loci.chr20.npz --model \{E0,E1,E2\} --require-call --mode
+diploid}\end{quote}
+
+\noindent with all other parameters at the defaults recorded in
+Table~\ref{tab:settings}. The sequencing data are public: HG002 Oxford
+Nanopore R10.4.1 reads from the Oxford Nanopore open data programme, and
+the Genome in a Bottle v4.2.1 benchmark \cite{giab}. No new data were
+generated for this study.
+
+At the time of writing, per-locus output artifacts and a pinned
+dependency lockfile are not yet included in the release; we regard this
+as an outstanding gap and note it rather than overstating the current
+state of the archive.
+
+\section*{Declarations}
+
+The authors declare no competing interests. This study used only
+publicly available data from consented reference materials and required
+no ethical approval.
+
+%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
+\begin{thebibliography}{99}
+
+\bibitem{minimap2}
+Li, H.: Minimap2: pairwise alignment for nucleotide sequences.
+Bioinformatics \textbf{34}(18), 3094--3100 (2018)
+
+\bibitem{winnowmap2}
+Jain, C., Rhie, A., Zhang, H., et al.: Long-read mapping to repetitive
+reference sequences using Winnowmap2. Nat. Methods \textbf{19},
+705--710 (2022)
+
+\bibitem{sereika}
+Sereika, M., Kirkegaard, R.H., Karst, S.M., et al.: Oxford Nanopore
+R10.4 long-read sequencing enables the generation of near-finished
+bacterial genomes from pure cultures and metagenomes without short-read
+or reference polishing. Nat. Methods \textbf{19}, 823--826 (2022)
+
+\bibitem{npore}
+Dunn, T., Zaandam, B., Blackburn, J., et al.: nPoRe: n-polymer
+realigner for improved pileup-based variant calling. BMC
+Bioinformatics \textbf{24}, 98 (2023)
+
+\bibitem{hall}
+Hall, M.B., Wick, R.R., Judd, L.M., et al.: Benchmarking reveals
+superiority of deep learning variant callers on bacterial nanopore
+sequence data. eLife \textbf{13}, RP98300 (2024)
+
+\bibitem{durbin}
+Durbin, R., Eddy, S.R., Krogh, A., Mitchison, G.: Biological Sequence
+Analysis: Probabilistic Models of Proteins and Nucleic Acids. Cambridge
+University Press, Cambridge (1998)
+
+\bibitem{vg}
+Garrison, E., Sir\'en, J., Novak, A.M., et al.: Variation graph toolkit
+improves read mapping by representing genetic variation in the
+reference. Nat. Biotechnol. \textbf{36}, 875--879 (2018)
+
+\bibitem{graphaligner}
+Rautiainen, M., Marschall, T.: GraphAligner: rapid and versatile
+sequence-to-graph alignment. Genome Biol. \textbf{21}, 253 (2020)
+
+\bibitem{giab}
+Wagner, J., Olson, N.D., Harris, L., et al.: Benchmarking challenging
+small variants with linked and long reads. Cell Genomics \textbf{2}(5),
+100128 (2022)
+
+\bibitem{repo}
+PCANA reference implementation. GitHub repository.
+\url{https://github.com/Chatradhara007/pcana}
+
+\end{thebibliography}
+
+\end{document}

@@ -23,7 +23,7 @@ the high-confidence BED that ships with the SEQC2 / Valle-Inclan call sets, and
 drop anything outside it. Without that mask your artifact class is
 contaminated with true positives and Table III is meaningless.
 """
-import argparse, sys, os
+import argparse, random, sys, os
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
 import numpy as np
@@ -86,53 +86,90 @@ def read_segments(bam, chrom, start, end, flank, min_mapq=20, max_depth=60):
     return segs
 
 
+def enumerate_candidates(seq, chrom, truth, mask, min_tract):
+    """Cheap, BAM-free pass over one chromosome: every eligible tract,
+    classified but not yet checked for read depth. Kept separate from read
+    extraction so the (expensive) BAM fetch only ever runs on a random
+    subsample of candidates, not the whole chromosome (see build_loci)."""
+    t = truth.get(chrom, [])
+    m = mask.get(chrom, [])
+    cands = {"artifact": [], "genuine": [], "control": []}
+
+    for tr in find_homopolymers(seq, chrom, min_len=min_tract):
+        if m and not _in(m, tr.start, tr.end):
+            continue                                      # outside truth mask
+        overlapping = [x for x in t if x[0] < tr.end and tr.start < x[1]]
+        frameshift = [x for x in overlapping if x[2] % 3 != 0]
+        cls = "genuine" if frameshift else ("artifact" if not overlapping else None)
+        if cls is not None:
+            cands[cls].append(tr)
+
+    for ct in find_clean_controls(seq, chrom, stride=200):
+        if m and not _in(m, ct.start, ct.end):
+            continue
+        if _in(t, ct.start, ct.end):
+            continue
+        cands["control"].append(ct)
+
+    return cands
+
+
 def build_loci(ref_fasta, bam_path, truth_vcf, mask_bed, chroms, flank=25,
-               min_tract=8, max_loci_per_class=500):
+               min_tract=8, max_loci_per_class=500, seed=0):
+    """Random sample of loci across every requested chromosome.
+
+    Candidates are enumerated cheaply first (no BAM I/O), pooled across all
+    of `chroms`, and shuffled with a seeded RNG; reads are then fetched in
+    that random order until each class reaches `max_loci_per_class` loci
+    with usable depth. This is equivalent to reservoir-sampling the eligible
+    loci uniformly at random -- earlier versions iterated in genomic order
+    and simply stopped once a class quota was full, which silently took a
+    ~2-9% genomic prefix per class (see ANALYSIS.md F6) and confounded class
+    label with chromosomal region.
+    """
     import pysam
     fa = pysam.FastaFile(ref_fasta)
     bam = pysam.AlignmentFile(bam_path)
     truth = load_truth(truth_vcf)
     mask = load_mask(mask_bed)
 
-    loci = {"artifact": [], "genuine": [], "control": []}
+    seqs = {}
+    pooled = {"artifact": [], "genuine": [], "control": []}
     for chrom in chroms:
         seq = fa.fetch(chrom).upper()
-        t = truth.get(chrom, [])
-        m = mask.get(chrom, [])
+        seqs[chrom] = seq
+        cands = enumerate_candidates(seq, chrom, truth, mask, min_tract)
+        for cls, trs in cands.items():
+            pooled[cls].extend((chrom, tr) for tr in trs)
 
-        for tr in find_homopolymers(seq, chrom, min_len=min_tract):
-            if m and not _in(m, tr.start, tr.end):
-                continue                                  # outside truth mask
-            overlapping = [x for x in t if x[0] < tr.end and tr.start < x[1]]
-            frameshift = [x for x in overlapping if x[2] % 3 != 0]
-            cls = "genuine" if frameshift else ("artifact" if not overlapping else None)
-            if cls is None or len(loci[cls]) >= max_loci_per_class:
-                continue
-            segs = read_segments(bam, chrom, tr.start, tr.end, flank)
-            if len(segs) < 5:
-                continue
-            window = seq[tr.start - flank : tr.end + flank]
-            loci[cls].append(dict(window=window, start=flank,
-                                  end=flank + tr.length, base=tr.base,
-                                  reads=[(s.seq, s.quals) for s in segs],
-                                  truth_k=tr.length, kind=cls, key=tr.key))
-
-        for ct in find_clean_controls(seq, chrom, stride=50000):
-            if len(loci["control"]) >= max_loci_per_class:
+    rng = random.Random(seed)
+    loci = {"artifact": [], "genuine": [], "control": []}
+    for cls, cands in pooled.items():
+        rng.shuffle(cands)
+        for chrom, tr in cands:
+            if len(loci[cls]) >= max_loci_per_class:
                 break
-            if m and not _in(m, ct.start, ct.end):
-                continue
-            if _in(t, ct.start, ct.end):
-                continue
-            s0 = ct.start + ct.length // 2
-            segs = read_segments(bam, chrom, s0, s0 + 2, flank)
+            seq = seqs[chrom]
+            start, end, base, k_ref = tr.start, tr.end, tr.base, tr.length
+            segs = read_segments(bam, chrom, start, end, flank)
             if len(segs) < 5:
                 continue
-            loci["control"].append(dict(window=seq[s0 - flank : s0 + 2 + flank],
-                                        start=flank, end=flank + 2,
-                                        base=seq[s0], kind="control",
-                                        reads=[(s.seq, s.quals) for s in segs],
-                                        truth_k=2, key=ct.key))
+            window = seq[start - flank : end + flank]
+            wstart, wend = flank, flank + k_ref
+            # The "reference is in the hypothesis set" assertion: without
+            # it, the posterior is forced to choose among hypotheses that
+            # never include the truth, and it manufactures a spurious
+            # non-reference call by construction rather than by evidence
+            # (this is exactly how the old control class was broken).
+            assert window[wstart:wend] == base * k_ref, (
+                f"reference not in hypothesis set at {chrom}:{start}-{end} "
+                f"({cls}): window[{wstart}:{wend}]={window[wstart:wend]!r} "
+                f"!= {base!r}*{k_ref}")
+            loci[cls].append(dict(window=window, start=wstart, end=wend,
+                                  base=base, chrom=chrom, pos=start,
+                                  reads=[(s.seq, s.quals) for s in segs],
+                                  truth_k=k_ref, depth=len(segs),
+                                  kind=cls, key=tr.key))
     return loci
 
 
@@ -146,6 +183,10 @@ def main():
     p.add_argument("--chroms", nargs="+", default=["chr20"])
     p.add_argument("--flank", type=int, default=25)
     p.add_argument("--min-tract", type=int, default=8)
+    p.add_argument("--max-per-class", type=int, default=500,
+                   help="quota per class, filled by random sampling across all --chroms")
+    p.add_argument("--seed", type=int, default=0,
+                   help="RNG seed for the random sample of loci")
     p.add_argument("--out", default="loci.npz")
     a = p.parse_args()
 
@@ -154,7 +195,7 @@ def main():
               "         true positives the truth set simply did not interrogate.\n"
               "         Table III computed this way is not interpretable.\n")
     loci = build_loci(a.ref, a.bam, a.truth_vcf, a.mask_bed, a.chroms,
-                      a.flank, a.min_tract)
+                      a.flank, a.min_tract, a.max_per_class, a.seed)
     for k, v in loci.items():
         print(f"  {k:<10} {len(v)} loci")
     np.savez_compressed(a.out, **{k: np.array(v, dtype=object) for k, v in loci.items()})

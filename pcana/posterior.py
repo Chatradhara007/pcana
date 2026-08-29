@@ -200,23 +200,75 @@ class GenotypePosterior:
         return float(tot)
 
 
+#: Closed under w <-> 1-w: every heterozygous mixture representable with the
+#: alleles named in one order is representable with them named in the other,
+#: so the arbitrary k1 <= k2 storage convention (see module docstring) cannot
+#: bias the posterior toward "shorter allele is the minority/majority".
+#: Floored at 0.10 -- below that a het hypothesis is numerically
+#: indistinguishable from hom-ref and mass spreads across labels that mean
+#: the same thing, inflating rho via label degeneracy rather than genuine
+#: ambiguity. Deliberately excludes 1.0: see genotype_posterior docstring.
+SYMMETRIC_VAF_GRID = np.array([0.10, 0.20, 0.30, 0.40, 0.50,
+                               0.60, 0.70, 0.80, 0.90])
+
+#: Pre-fix grid, asymmetric under w <-> 1-w (0.625/0.375 prior split) and
+#: mixing the hom w=1 cell into the same grid as heterozygotes. Kept only so
+#: legacy numbers can be reproduced on demand; never the default.
+LEGACY_VAF_GRID = np.array([0.10, 0.20, 0.30, 0.40, 0.50, 0.65, 0.85, 1.0])
+
+
+def is_symmetric_grid(grid, tol: float = 1e-9) -> bool:
+    """True if `grid` is closed under w <-> 1-w (and contains no 1.0/0.0)."""
+    g = np.asarray(sorted(float(x) for x in grid))
+    if np.any(g <= 0.0) or np.any(g >= 1.0):
+        return False
+    comp = np.sort(1.0 - g)
+    return g.shape == comp.shape and np.allclose(g, comp, atol=tol)
+
+
+def _het_mixture_loglik(w: float, ll1: np.ndarray, ll2: np.ndarray) -> float:
+    """log P(reads | allele1, allele2, w) = sum_r log[w P(r|1) + (1-w) P(r|2)].
+
+    Symmetric by construction: _het_mixture_loglik(w, ll1, ll2) ==
+    _het_mixture_loglik(1-w, ll2, ll1) for any w, ll1, ll2, since swapping the
+    argument order swaps exactly which array is weighted by which factor.
+    """
+    a = math.log(w) + ll1
+    b = math.log(1.0 - w) + ll2
+    mx = np.maximum(a, b)
+    return float((mx + np.log(np.exp(a - mx) + np.exp(b - mx))).sum())
+
+
 def genotype_posterior(lp: LocusPosterior, vaf_grid: Sequence[float] = None,
                        max_alt_delta: int = 3,
                        allele_prior: float = 0.02) -> GenotypePosterior:
     """Mixture posterior built from the cached per-read likelihood matrix.
 
-    P(reads | k1, k2, w) = prod_r [ w P(r|k1) + (1-w) P(r|k2) ]
+    Homozygous genotypes (k1 == k2) carry no mixture weight -- there is only
+    one allele to read from -- and are scored once at w=1, independent of
+    `vaf_grid`.
 
-    Costs nothing extra: the forward passes are already done.
+    Heterozygous genotypes are scored across `vaf_grid`:
+
+        P(reads | k1, k2, w) = prod_r [ w P(r|k1) + (1-w) P(r|k2) ]
+
+    `vaf_grid` must be closed under w <-> 1-w and must NOT contain 1.0.
+    Genotypes are stored shorter-allele-first (k1 <= k2), so w always
+    attaches to the shorter allele; an asymmetric grid (or one padded out to
+    1.0) then makes the likelihood depend on that arbitrary storage
+    convention, and w=1 for a heterozygous pair is numerically identical to
+    the homozygous-k1 likelihood -- scoring it under both labels double-counts
+    that hypothesis. Costs nothing extra: the forward passes are already done.
     """
     if vaf_grid is None:
-        # Floor the grid at a VAF a somatic caller would actually report. Below
-        # that, a heterozygous hypothesis is numerically indistinguishable from
-        # hom-ref, mass spreads across labels that mean the same thing, and rho
-        # inflates at every locus including clean controls -- measuring label
-        # degeneracy rather than frame ambiguity.
-        vaf_grid = np.array([0.10, 0.20, 0.30, 0.40, 0.50, 0.65, 0.85, 1.0])
+        vaf_grid = SYMMETRIC_VAF_GRID
     vaf_grid = np.asarray(vaf_grid, float)
+    if np.any(vaf_grid <= 0.0) or np.any(vaf_grid >= 1.0):
+        raise ValueError("vaf_grid must lie strictly inside (0, 1); "
+                         "w=1 is reserved for homozygous genotypes")
+    if not is_symmetric_grid(vaf_grid):
+        raise ValueError("vaf_grid must be closed under w <-> 1-w, e.g. "
+                         "SYMMETRIC_VAF_GRID")
     ks = lp.ks
     R = lp.read_ll
     if R is None or R.shape[0] == 0:
@@ -234,23 +286,22 @@ def genotype_posterior(lp: LocusPosterior, vaf_grid: Sequence[float] = None,
     n_vaf = len(vaf_grid)
     logpost = np.full((len(genotypes), n_vaf), -np.inf)
     for gi, (k1, k2, i, j) in enumerate(genotypes):
-        hom = (i == j)
-        # VAF prior must integrate to 1 *per genotype*. A homozygous genotype
-        # occupies one cell; a heterozygous one occupies n_vaf. Without this
-        # normalisation het genotypes collect n_vaf times the prior mass purely
-        # by spanning more grid cells, and every clean locus gets a spurious
-        # het call. This is a discretisation bug, not a finding.
-        lp_vaf = 0.0 if hom else -math.log(n_vaf)
-        # Genotype prior: non-reference alleles are a priori unlikely.
-        for vi, w in enumerate(vaf_grid):
-            if hom:
-                if vi != n_vaf - 1:
-                    continue
-                w = 1.0
-            a = np.log(max(w, 1e-12)) + R[:, i]
-            b = np.log(max(1.0 - w, 1e-12)) + R[:, j]
-            mx = np.maximum(a, b)
-            logpost[gi, vi] = float((mx + np.log(np.exp(a - mx) + np.exp(b - mx))).sum()) + lp_vaf
+        if i == j:
+            # One cell: w=1 is the only value that means anything when the
+            # two alleles are identical, so no VAF-grid normalisation
+            # applies. Stored in column 0, which no heterozygous genotype
+            # uses for w=1 (excluded from vaf_grid by construction above).
+            logpost[gi, 0] = float(R[:, i].sum())
+        else:
+            # VAF prior must integrate to 1 *per genotype*. A homozygous
+            # genotype occupies one cell; a heterozygous one occupies n_vaf.
+            # Without this normalisation het genotypes collect n_vaf times
+            # the prior mass purely by spanning more grid cells, and every
+            # clean locus gets a spurious het call. This is a discretisation
+            # bug, not a finding.
+            lp_vaf = -math.log(n_vaf)
+            for vi, w in enumerate(vaf_grid):
+                logpost[gi, vi] = _het_mixture_loglik(w, R[:, i], R[:, j]) + lp_vaf
 
     # Genotype prior on the number of non-reference alleles.
     for gi, (k1, k2, i, j) in enumerate(genotypes):
