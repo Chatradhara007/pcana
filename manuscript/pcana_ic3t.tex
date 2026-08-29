@@ -812,51 +812,68 @@ sample is hemizygous on chromosome X and its effective per-haplotype
 depth is roughly half of an autosome's at the same total coverage.
 
 \subsection{A coverage-downsampling sweep changes the sign of the
-comparison}
+comparison, on both chromosomes}
 \label{sec:coverage-sweep}
 
 The class comparison is not stable across sequencing depth either.
-Downsampling each chromosome-20 locus's captured read pileup (originally
+Downsampling each locus's captured read pileup (originally
 $\sim\!51$--$55\times$) to 5, 10, 15, 20, 30 and 40$\times$ under the
-primary model E2 gives Table~\ref{tab:coverage}.
+primary model E2, on both chromosomes carrying a genuine-difference
+class, gives Table~\ref{tab:coverage}.
 
 \begin{table}[t]
-\caption{Coverage-downsampling sweep, chromosome 20, primary model E2.
-Median $\rho$ by class and the primary stratified class coefficient
-(probable error minus genuine, at matched tract length and depth) at
-each depth. The comparison is significant in the \emph{wrong} direction
-at 5$\times$, crosses zero between 10$\times$ and 15$\times$, and is
-never significant in the predicted direction at any depth tested.}
+\caption{Coverage-downsampling sweep, chromosomes 20 and 1, primary
+model E2. Median $\rho$ by class and the primary stratified class
+coefficient (probable error minus genuine, at matched tract length and
+depth) at each depth. On both chromosomes the comparison is significant
+in the \emph{wrong} direction at 5$\times$ and crosses zero between
+10$\times$ and 15--20$\times$; it is not significant in the predicted
+direction at any depth on chromosome 20, but reaches significance on
+chromosome 1 at 40$\times$.}
 \label{tab:coverage}
-\begin{tabular}{lcccc}
+\begin{tabular}{lccccc}
 \toprule
-Depth & Median $\rho$, error & Median $\rho$, genuine & Class coef. & $p$ \\
+Chr & Depth & Median $\rho$, error & Median $\rho$, genuine & Class coef. & $p$ \\
 \midrule
-5$\times$  & 0.154 & 0.298 & $-0.0588$ & $\mathbf{0.0002}$ \\
-10$\times$ & 0.082 & 0.241 & $-0.0205$ & $0.174$ \\
-15$\times$ & 0.062 & 0.091 & $+0.0172$ & $0.280$ \\
-20$\times$ & 0.052 & 0.069 & $+0.0246$ & $0.073$ \\
-30$\times$ & 0.026 & 0.026 & $+0.0125$ & $0.296$ \\
-40$\times$ & 0.011 & 0.007 & $+0.0090$ & $0.449$ \\
+20 & 5$\times$  & 0.154 & 0.298 & $-0.0588$ & $\mathbf{0.0002}$ \\
+20 & 10$\times$ & 0.082 & 0.241 & $-0.0205$ & $0.174$ \\
+20 & 15$\times$ & 0.062 & 0.091 & $+0.0172$ & $0.280$ \\
+20 & 20$\times$ & 0.052 & 0.069 & $+0.0246$ & $0.073$ \\
+20 & 30$\times$ & 0.026 & 0.026 & $+0.0125$ & $0.296$ \\
+20 & 40$\times$ & 0.011 & 0.007 & $+0.0090$ & $0.449$ \\
+\midrule
+1 & 5$\times$   & 0.104 & 0.277 & $-0.0831$ & $\mathbf{0.0001}$ \\
+1 & 10$\times$  & 0.093 & 0.206 & $-0.0063$ & $0.664$ \\
+1 & 15$\times$  & 0.034 & 0.120 & $+0.0050$ & $0.714$ \\
+1 & 20$\times$  & 0.037 & 0.053 & $+0.0239$ & $0.106$ \\
+1 & 30$\times$  & 0.029 & 0.029 & $+0.0156$ & $0.233$ \\
+1 & 40$\times$  & 0.013 & 0.012 & $+0.0302$ & $\mathbf{0.021}$ \\
 \bottomrule
 \end{tabular}
 \end{table}
 
 At low coverage (5--10$\times$) genuine differences carry
-\emph{significantly more} residual mass than probable errors -- the
-opposite of the paper's hypothesis, and significant at 5$\times$
-($p=0.0002$). The comparison flips sign between 10$\times$ and
-15$\times$ and stays in the predicted direction from 15$\times$ to
-40$\times$, approaching significance at 20$\times$ ($p=0.073$) before
-both classes' residual mass shrinks toward zero at 40$\times$ and the
-effect becomes small in absolute terms even though the coefficient
-sign is unchanged. We do not have a mechanistic account of the
-low-coverage reversal and do not offer a post-hoc one; we report it
-because a coverage titration was missing from the preliminary study
-and a reader relying on the full-depth number alone would not see that
-the sign is coverage-dependent. This is direct evidence against
-treating any single depth's verdict, ours included, as a stable
-property of the method.
+\emph{significantly more} residual mass than probable errors on both
+chromosomes -- the opposite of the paper's hypothesis, and significant
+at 5$\times$ on both ($p=0.0002$ and $p=0.0001$). The comparison flips
+sign between 10$\times$ and 15--20$\times$ on both chromosomes and
+stays in the predicted direction from there to 40$\times$. The two
+chromosomes then diverge at the high-depth end: on chromosome 20 the
+effect approaches significance at 20$\times$ ($p=0.073$) and both
+classes' residual mass shrinks toward zero by 40$\times$, leaving a
+small, non-significant effect; on chromosome 1 the effect is not
+significant at 20--30$\times$ but \emph{is} significant at 40$\times$
+($p=0.021$), the full-depth result already reported in
+Table~\ref{tab:primary}. We do not have a mechanistic account of
+either the low-coverage reversal (consistent across both chromosomes)
+or the high-depth divergence between them (not consistent), and we do
+not offer a post-hoc one for either; we report both because a coverage
+titration was missing from the preliminary study and a reader relying
+on any single depth's number would not see that the sign is
+coverage-dependent and its significance is not reproduced identically
+across chromosomes. This is direct evidence against treating any single
+depth's or chromosome's verdict, ours included, as a stable property of
+the method.
 
 Fig.~\ref{fig:tract} in the Appendix shows chromosome 20's per-locus
 data at full depth: the probable-error and genuine-difference clouds

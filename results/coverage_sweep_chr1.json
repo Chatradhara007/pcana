@@ -1,0 +1,163 @@
+{
+  "config": {
+    "loci": [
+      "data/loci.chr1.npz"
+    ],
+    "model": "E2",
+    "depths": [
+      5,
+      10,
+      15,
+      20,
+      30,
+      40
+    ],
+    "max_per_class": 300,
+    "min_depth": 5,
+    "allele_prior": 0.02,
+    "vaf_grid": "symmetric",
+    "seed": 0,
+    "workers": 3,
+    "json_out": "results/coverage_sweep_chr1.json"
+  },
+  "sweep": {
+    "5": {
+      "depth": 5,
+      "n": {
+        "artifact": 300,
+        "genuine": 300,
+        "control": 300
+      },
+      "median_rho_artifact": 0.1041114625252762,
+      "median_rho_genuine": 0.2774297777931883,
+      "median_rho_control": 0.010647478037459912,
+      "primary_test": {
+        "class_coef": -0.0830993887497827,
+        "p_value": 9.999000099990002e-05,
+        "n": 600,
+        "null_mean": -0.00017499974483025182,
+        "null_sd": 0.013695288681245841
+      },
+      "negative_control": {
+        "n_draws": 100,
+        "fraction_significant": 0.05,
+        "mean_coef": 0.0016452534022430127
+      }
+    },
+    "10": {
+      "depth": 10,
+      "n": {
+        "artifact": 300,
+        "genuine": 300,
+        "control": 300
+      },
+      "median_rho_artifact": 0.09294618872003024,
+      "median_rho_genuine": 0.2059055619131263,
+      "median_rho_control": 0.004364064209423535,
+      "primary_test": {
+        "class_coef": -0.006329478371441999,
+        "p_value": 0.6641335866413358,
+        "n": 600,
+        "null_mean": -0.00033093983441446735,
+        "null_sd": 0.014780105782341792
+      },
+      "negative_control": {
+        "n_draws": 100,
+        "fraction_significant": 0.04,
+        "mean_coef": -0.00067471448544234
+      }
+    },
+    "15": {
+      "depth": 15,
+      "n": {
+        "artifact": 300,
+        "genuine": 300,
+        "control": 300
+      },
+      "median_rho_artifact": 0.03444204053796168,
+      "median_rho_genuine": 0.11956622923232357,
+      "median_rho_control": 0.0022450071614866784,
+      "primary_test": {
+        "class_coef": 0.005049253431660088,
+        "p_value": 0.7141285871412859,
+        "n": 600,
+        "null_mean": -0.00017761735253861045,
+        "null_sd": 0.013942100813468224
+      },
+      "negative_control": {
+        "n_draws": 100,
+        "fraction_significant": 0.06,
+        "mean_coef": 4.4870007808931625e-05
+      }
+    },
+    "20": {
+      "depth": 20,
+      "n": {
+        "artifact": 300,
+        "genuine": 300,
+        "control": 300
+      },
+      "median_rho_artifact": 0.03738774556495306,
+      "median_rho_genuine": 0.052809627377340296,
+      "median_rho_control": 0.0012712584628162271,
+      "primary_test": {
+        "class_coef": 0.02389951454755948,
+        "p_value": 0.10548945105489452,
+        "n": 600,
+        "null_mean": -0.00011394826195056447,
+        "null_sd": 0.01478212749097403
+      },
+      "negative_control": {
+        "n_draws": 100,
+        "fraction_significant": 0.05,
+        "mean_coef": -0.0007076991742693757
+      }
+    },
+    "30": {
+      "depth": 30,
+      "n": {
+        "artifact": 300,
+        "genuine": 300,
+        "control": 300
+      },
+      "median_rho_artifact": 0.02860438583887004,
+      "median_rho_genuine": 0.028607802547009453,
+      "median_rho_control": 0.000458516100043882,
+      "primary_test": {
+        "class_coef": 0.01556150220115625,
+        "p_value": 0.2328767123287671,
+        "n": 600,
+        "null_mean": -0.00011886709935431288,
+        "null_sd": 0.012901502078045878
+      },
+      "negative_control": {
+        "n_draws": 100,
+        "fraction_significant": 0.03,
+        "mean_coef": 0.0012214090674586785
+      }
+    },
+    "40": {
+      "depth": 40,
+      "n": {
+        "artifact": 300,
+        "genuine": 300,
+        "control": 300
+      },
+      "median_rho_artifact": 0.012733918204254013,
+      "median_rho_genuine": 0.011960504454816556,
+      "median_rho_control": 0.00016681616178582104,
+      "primary_test": {
+        "class_coef": 0.030215530638167024,
+        "p_value": 0.021097890210978902,
+        "n": 600,
+        "null_mean": -0.00012422402395350274,
+        "null_sd": 0.013068541620070385
+      },
+      "negative_control": {
+        "n_draws": 100,
+        "fraction_significant": 0.06,
+        "mean_coef": 0.0007083921308995195
+      }
+    }
+  }
+}
