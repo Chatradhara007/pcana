@@ -42,6 +42,23 @@ python scripts/03_extract_loci.py \
 
 Repeat for chr1 and chrX with matching `--ref`/`--bam` files and `--out`.
 
+**Provenance is embedded in the archive itself, not only recorded here.**
+Every `.npz` written by `03_extract_loci.py` carries a `meta` record
+(`--seed`, `--chroms`, `--max-per-class`, `--min-tract`, `--flank`, the
+source filenames, the git commit the script ran from, and a UTC
+timestamp), so `--seed 0` used to produce `data/loci.{chr20,chr1,chrX}.npz`
+is verifiable from the file alone, not just from this document:
+
+```
+python3 -c "import numpy as np; print(np.load('data/loci.chr20.npz', allow_pickle=True)['meta'][0])"
+```
+
+The three committed archives were re-extracted with this field after it was
+added to the script; each re-extraction was diffed locus-by-locus (`key`
+field) against the previously committed archive and confirmed byte-identical
+before being committed over it, so the embedded metadata reflects the same
+run already reported in `RUN_REPORT.md`/`ANALYSIS.md`, not a new sample.
+
 ## 4. E0/E1/E2 analysis, run on all three chromosomes
 
 The full E0/E1/E2 ablation was run on chr20, chr1, and chrX (chrX produces
