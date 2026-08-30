@@ -27,7 +27,16 @@ def _cls(d, c):
 
 
 def f1_tract_length_confound(results, seed=0, n_draws=60, n_perm=2000):
-    """F1: the artifact/genuine comparison is confounded by tract length."""
+    """F1: the artifact/genuine comparison is confounded by tract length.
+
+    Reports the single pre-specified primary test (rho ~ class + tract_len +
+    depth, class-label permutation) that 04_analyze_loci.py now computes and
+    stores in table3_<model>.json, plus its negative-control diagnostic.
+    Earlier versions of this function drew 60 random 1:1 tract-length-matched
+    pairings and reported the spread across draws -- itself a distribution of
+    post-hoc matching draws, which is exactly the kind of result the primary
+    test is meant to replace, not supplement with a second, different number.
+    """
     print("\n" + "=" * 78)
     print("F1  tract-length confound in falsification criterion 1")
     print("=" * 78)
@@ -37,7 +46,7 @@ def f1_tract_length_confound(results, seed=0, n_draws=60, n_perm=2000):
     print(f"  median tract length: artifact={np.median([p['tract_len'] for p in A]):.0f} bp"
           f"  genuine={np.median([p['tract_len'] for p in G]):.0f} bp")
 
-    print("\n  rho by tract length (E2), showing why that matters:")
+    print("\n  rho by tract length (E2), descriptive only:")
     print(f"    {'tract':>8} {'n_art':>6} {'n_gen':>6} {'med_art':>9} {'med_gen':>9}")
     for lo, hi in [(8, 9), (10, 11), (12, 14), (15, 17), (18, 30)]:
         a = [p["rho"] for p in A if lo <= p["tract_len"] <= hi]
@@ -46,40 +55,22 @@ def f1_tract_length_confound(results, seed=0, n_draws=60, n_perm=2000):
             print(f"    {f'{lo}-{hi}':>8} {len(a):>6} {len(g):>6} "
                   f"{np.median(a):>9.4f} {np.median(g):>9.4f}")
 
-    print(f"\n  1:1 tract-length matching, {n_draws} draws, paired sign-flip permutation:")
-    print(f"    {'model':>6} {'unmatched':>11} {'matched':>10} {'5-95%':>20} {'sign>0':>8} {'med p':>8} {'p<.05':>7}")
+    print(f"\n  Primary confirmatory test per model (rho ~ class + tract_len + depth,"
+         f" one fit, class-label permutation p):")
+    print(f"    {'model':>6} {'unmatched (appendix)':>22} {'class coef (primary)':>22} {'primary p':>10} {'neg.ctrl frac p<.05':>20}")
     for m in MODELS:
         dm = _load(results, m)
-        Am, Gm = _cls(dm, "artifact"), _cls(dm, "genuine")
-        unmatched = np.median([p["rho"] for p in Am]) - np.median([p["rho"] for p in Gm])
-        diffs, ps, npairs = [], [], 0
-        for s in range(n_draws):
-            rng = np.random.default_rng(seed + s)
-            pool = defaultdict(list)
-            for p in Gm:
-                pool[p["tract_len"]].append(p["rho"])
-            for k in pool:
-                rng.shuffle(pool[k])
-            pa, pg = [], []
-            for p in Am:
-                if pool[p["tract_len"]]:
-                    pa.append(p["rho"])
-                    pg.append(pool[p["tract_len"]].pop())
-            pa, pg = np.array(pa), np.array(pg)
-            npairs = len(pa)
-            obs = np.median(pa) - np.median(pg)
-            flip = rng.random((n_perm, len(pa))) < 0.5
-            null = np.array([np.median(np.where(f, pg, pa)) - np.median(np.where(f, pa, pg))
-                             for f in flip])
-            diffs.append(obs)
-            ps.append(np.mean(np.abs(null) >= abs(obs)))
-        diffs, ps = np.array(diffs), np.array(ps)
-        print(f"    {m:>6} {unmatched:>+11.4f} {np.median(diffs):>+10.4f} "
-              f"{f'[{np.percentile(diffs,5):+.4f},{np.percentile(diffs,95):+.4f}]':>20} "
-              f"{f'{np.mean(diffs>0)*n_draws:.0f}/{n_draws}':>8} {np.median(ps):>8.3f} "
-              f"{np.mean(ps<0.05):>7.2f}")
-    print(f"    (n={npairs} matched pairs)")
-    print("\n  -> sign is positive in every draw for every model; significance is marginal.")
+        prim = dm.get("primary_test")
+        unmatched = dm.get("appendix_unmatched_test")
+        negctrl = dm.get("negative_control")
+        u = unmatched["observed_diff"] if unmatched else float("nan")
+        c = prim["class_coef"] if prim else float("nan")
+        pv = prim["p_value"] if prim else float("nan")
+        nf = negctrl["fraction_significant"] if negctrl else float("nan")
+        print(f"    {m:>6} {u:>+22.4f} {c:>+22.4f} {pv:>10.4g} {nf:>20.3f}")
+    print("\n  -> primary_test is the one number to quote per model; appendix_unmatched_test")
+    print("     shows the confound it corrects for, and negative_control confirms random")
+    print("     relabelling does not manufacture an effect (fraction should be ~0.05).")
 
 
 def f2_control_malformed(loci_npz):

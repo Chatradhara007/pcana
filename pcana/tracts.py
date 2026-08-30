@@ -74,15 +74,39 @@ def find_tandem_repeats(seq: str, chrom: str = "chr", unit_max: int = 6,
 
 
 def find_clean_controls(seq: str, chrom: str = "chr", window: int = 60,
-                        max_run: int = 3, stride: int = 200,
+                        max_run: int = 3, min_run: int = 2, stride: int = 200,
                         offset: int = 0) -> List[Tract]:
-    """High-complexity control loci: no run longer than `max_run` in the window.
-    These populate the third row of Table III."""
+    """High-complexity control loci.
+
+    A control locus must be a GENUINE short homopolymer (`min_run`..`max_run`
+    bp) so that `window[start:end] == base * length` holds and the reference
+    sequence is a member of the hypothesis set `build_hypotheses` constructs
+    downstream. The surrounding `window` must otherwise contain no run longer
+    than `max_run`, so the locus still sits in an unambiguous, high-complexity
+    neighbourhood.
+
+    Previously this returned the whole 60 bp window labelled with a
+    placeholder base and length 2, and the caller sliced an arbitrary two
+    bases out of it -- which are usually different from each other in a
+    high-complexity window, so the "tract" they named was not in its own
+    hypothesis set. That is a misspecification, not a property of the
+    control class: forcing the posterior to choose among hypotheses that
+    exclude the truth manufactures a spurious non-reference call at every
+    such locus.
+    """
     out: List[Tract] = []
     for s in range(0, max(0, len(seq) - window), stride):
         w = seq[s : s + window].upper()
-        runs = find_homopolymers(w, chrom, min_len=max_run + 1)
-        if not runs and set(w) <= set("ACGT"):
-            out.append(Tract(chrom, offset + s, offset + s + window,
-                             "N", window, "clean_control"))
+        if set(w) - set("ACGT"):
+            continue
+        if find_homopolymers(w, chrom, min_len=max_run + 1):
+            continue                                   # a long run nearby
+        short_runs = [t for t in find_homopolymers(w, chrom, min_len=min_run)
+                     if t.length <= max_run]
+        if not short_runs:
+            continue
+        mid = window // 2
+        tr = min(short_runs, key=lambda t: abs((t.start + t.end) // 2 - mid))
+        out.append(Tract(chrom, offset + s + tr.start, offset + s + tr.end,
+                         tr.base, tr.length, "clean_control"))
     return out

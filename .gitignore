@@ -1,5 +1,8 @@
-# Large inputs -- fetched by scripts/download_data.sh, never committed
-data/
+# Large raw inputs -- fetched by scripts/download_data.sh, never committed
+# (these patterns match wherever the files live, so data/ itself is not
+# blanket-ignored -- that would also hide the small derived loci.*.npz
+# archives and JSON result tables we DO commit, per the data-availability
+# policy: per-locus NPZ/JSON, tables, and figure data are tracked)
 *.bam
 *.bam.bai
 *.cram
@@ -11,10 +14,7 @@ data/
 *.fasta
 *.fasta.fai
 *.bed
-*.npz
-
-# Run outputs
-results/*.json
+*.part
 
 # Python
 __pycache__/
@@ -23,7 +23,3 @@ __pycache__/
 venv/
 *.egg-info/
 .pytest_cache/
-
-# Uncomment to track figures and the LaTeX table in the repo
-# !results/*.png
-# !results/*.tex

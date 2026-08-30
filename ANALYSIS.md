@@ -1,5 +1,254 @@
 # Analysis — conclusions, observations, and what to change
 
+**This file has two parts.** The section immediately below
+(`Corrected analysis — 2026-08-29`) supersedes everything after the
+`## SUPERSEDED` marker. The superseded section (dated implicitly to the
+2026-07-28 run recorded in `RUN_REPORT.md`) is kept verbatim as a historical
+record — its diagnosis of the tract-length confound, the non-random sampling,
+and the control-class defect was correct and is exactly what motivated the
+fixes below. Its *numbers* (0.0017, 0.0048, 0.1263, p=0.2417, the 60-draw
+matching table, the 2.2%/8.6% genomic-prefix spans) are superseded and must
+not be cited as current results.
+
+The reproduction script for every corrected number is
+[`scripts/analysis_checks.py`](scripts/analysis_checks.py), run against
+`results/table3_{E0,E1,E2}.json` (chr20), `results/table3_{E0,E1,E2}_chr1.json`,
+and `results/table3_{E0,E1,E2}_chrX.json`; the coverage sweep is in
+`results/coverage_sweep_{chr20,chr1}.json`. Full numbers and commands are in
+[`RUN_REPORT.md`](RUN_REPORT.md) and [`RUN_COMMANDS.md`](RUN_COMMANDS.md).
+
+---
+
+## Corrected analysis — 2026-08-29
+
+### Headline
+
+The two defects diagnosed in the superseded analysis below — a tract-length/
+sampling confound and a malformed control class — are now fixed at the model
+and design level, not adjusted around. The corrected, confirmatory
+measurement does not collapse into a single clean verdict:
+
+> The pre-specified criterion (residual uncertainty greater at probable
+> errors than at genuine differences, controlling for tract length and
+> depth) **fails on chromosome 20** under all three error models
+> (p = 0.08–0.29) and **holds on chromosome 1** under two of three
+> (E1 p = 0.038, E2 p = 0.017; E0 p = 0.216). Effect sizes are consistent
+> in magnitude wherever measured (class coefficient 0.014–0.028 in ρ). A
+> coverage-downsampling sweep shows the same comparison is significant in
+> the *wrong* direction at 5× coverage on both chromosomes (p ≈ 0.0001–0.0002)
+> and only recovers the predicted sign from 15–20× onward.
+
+This is not the clean "confirmed once corrected" story a reader might hope
+for, and it is not offered as one. It is also not a return to the original
+"fails decisively" verdict: the control-class fix alone (78% → 0–3% spurious
+calls) is unambiguous and large, and the sign of the class effect is positive
+everywhere it was measured. What changed is that the corrected design
+produces a *heterogeneous* result across chromosomes and depths, and that
+heterogeneity is itself the finding — not a nuisance to average away.
+
+### What was fixed, and confirmed fixed
+
+**F1 (superseded) — tract-length confound.** Genuine loci had systematically
+longer tracts (median 13bp vs 10bp) and ρ rises with tract length, so the raw
+comparison was confounded. **Fix:** the primary comparison is now a single
+pre-specified fit, `rho ~ class + tract_len + depth`, with significance from
+permuting the class label only (tract length and depth held fixed per
+locus). This replaced the exploratory "60 random 1:1 matching draws"
+entirely — that approach is no longer run or reported, because it is itself
+a form of post-hoc multiple testing (see the superseded section's own
+caveat about it). A negative-control diagnostic — the same test applied to
+loci relabelled uniformly at random — lands at 5.0–7.0% significant across
+200 draws on every chromosome and model tested, matching the nominal 5% rate
+and confirming the test itself does not manufacture an effect.
+
+**F2 (superseded) — malformed control class.** 246/316 (78%) of control loci
+had a reference sequence absent from their own hypothesis set, because a
+control was built by slicing two arbitrary bases from a 60bp high-complexity
+window rather than locating an actual short homopolymer. **Fix:**
+`find_clean_controls` (`pcana/tracts.py`) now locates a genuine 2–3bp run
+inside the high-complexity window, and `build_loci`
+(`scripts/03_extract_loci.py`) asserts `window[start:end] == base * k_ref`
+for every locus in every class at construction time. **Confirmed:** 0
+malformed loci out of 1,500 sampled loci per chromosome (chr20, chr1) and
+1,000 (chrX) — every single one, not a subsample. Spurious call rate at
+controls: 1/300 (E0), 0/300 (E1), 3/300 (E2) on chr20; similarly near-zero on
+chr1 and chrX. This is the single cleanest before/after number in the whole
+exercise.
+
+**F6 (superseded) — non-random locus selection.** Extraction stopped at a
+per-class quota in genomic order, so classes occupied different,
+non-overlapping 2–9% spans of the chromosome. **Fix:** `build_loci` now
+enumerates every eligible candidate across the whole chromosome first (cheap,
+no BAM I/O), pools candidates across all requested chromosomes, and samples
+uniformly at random with a seeded RNG before doing the expensive per-locus
+read extraction. **Confirmed, not assumed:** re-running extraction on chr20
+with `--seed 1` instead of `--seed 0` produces a locus set that overlaps the
+committed `--seed 0` archive by only 1.0–13.2% (by class) while both seeds'
+samples span 97–100% of the chromosome. A prefix extraction would be
+insensitive to the seed entirely; this is direct behavioural proof the
+random sampling is real. See `RUN_REPORT.md` "Reservoir-sampling
+verification" for the full table.
+
+### New findings from the corrected, extended run
+
+**G1 — the class-comparison verdict is chromosome-dependent.** chr20 fails
+under E0/E1/E2 (p = 0.10/0.08/0.29); chr1 holds under E1/E2
+(p = 0.038/0.017) and fails under E0 (p = 0.22). Same procedure, same
+pre-registration, different chromosomes. We do not have, and do not offer, a
+mechanistic explanation. Both chromosomes were extracted and scored under
+the same pipeline and the same pre-specified test; chromosome was not chosen
+after seeing results.
+
+**G2 — the class-comparison verdict is coverage-dependent, and not
+monotonically toward significance.** Downsampling chr20 and chr1 to
+5/10/15/20/30/40× under E2:
+
+| Depth | chr20 coef (p) | chr1 coef (p) |
+|---|---|---|
+| 5×  | −0.0588 (**0.0002**) | −0.0831 (**0.0001**) |
+| 10× | −0.0205 (0.174) | −0.0063 (0.664) |
+| 15× | +0.0172 (0.280) | +0.0050 (0.714) |
+| 20× | +0.0246 (0.073) | +0.0239 (0.106) |
+| 30× | +0.0125 (0.296) | +0.0156 (0.233) |
+| 40× | +0.0090 (0.449) | +0.0302 (**0.021**) |
+
+Both chromosomes are significant in the *wrong* direction at 5×, cross zero
+between 10× and 15–20×, and diverge again at the top end (chr20 fades, chr1
+reaches significance). A reader who only ran the analysis at whatever depth
+their BAM happened to provide (51–55× here) would see one point on this
+curve and would not know its sign is depth-dependent. This is new: the
+2026-07-28 run had no coverage titration below the ~35–60× the real data
+happened to sit at (its own §F5 flagged this as a gap it could not close).
+
+**G3 — chrX has no genuine-difference class in this sample.** No
+benchmark-supported indel with non-multiple-of-3 length change, adjacent to a
+homopolymer, was found inside the high-confidence mask on chrX. chrX
+therefore cannot contribute to the primary class comparison; it contributes
+descriptive statistics (artifact median ρ 0.024–0.059 depending on model, at
+27× median depth — 3–20× higher than the ~53× autosomes, consistent with the
+coverage relationship in G2 given hemizygosity roughly halves effective
+depth) and an independent confirmation of the control-class fix (0/300
+spurious calls, all three models).
+
+**G4 — cross-model agreement is essentially unchanged by the fixes.**
+Rank correlation of ρ across E0/E1/E2 on chr20 (n=487 loci called by all
+three): 0.88 (E0–E1), 0.84 (E1–E2), 0.75 (E0–E2). Pearson correlation is
+markedly lower: 0.45, 0.42, 0.27. Same qualitative story as the superseded
+run's F4: *which* loci are ambiguous is fairly model-independent; *how much*
+ambiguity is assigned is not. This bears on whether E3 (a learned error
+model, not implemented) is worth building.
+
+**G5 — the distribution remains strongly bimodal.** chr20 E2 artifact class:
+median 0.0022, mean 0.0803, 44.4% below 0.001, 23.3% above 0.1, 90th
+percentile 0.344. Materially the same shape as reported pre-fix (the
+mixture-model bug changed which genotypes compete for posterior mass, not
+whether the resulting distribution is bimodal). chr1 E2 artifact class:
+median 0.0021, mean 0.0735, 46.2% below 0.001, 19.2% above 0.1 — same
+qualitative shape on a second chromosome.
+
+### Threats to validity that the corrected run still cannot address
+
+Unchanged from the superseded list except where noted:
+
+1. **Three chromosomes, one sample, one basecaller** (was: one chromosome).
+   Partially closed.
+2. **The classes are proxies** for the same reasons as before (benchmark
+   weakest at long homopolymers; "genuine difference" is an arithmetic
+   proxy with no coding-context check). Unchanged.
+3. **A/T dominance.** Unchanged; now confirmed on three chromosomes
+   independently (chr20: 493 A/T vs 9 G/C probable errors; chr1: 494 vs 6;
+   chrX: 491 vs 9).
+4. **Germline, not somatic.** Unchanged — this is Stage 3's problem, and no
+   part of this rerun touches it.
+5. **No sensitivity sweep.** Unchanged. Δ, the allele prior, and the E2
+   coefficients are still fixed by hand and never varied. This remains the
+   single largest open item from the "strongly recommended" list.
+6. **E2 is still the parametric form, not fitted from held-out data.**
+   Unchanged; the fitting routine exists and was not exercised.
+7. **No presentation model was run.** Unchanged — actionability (whether the
+   measured ρ would move a real ranking) remains entirely untested, and nothing
+   in this rerun changes that.
+
+### What to change, in priority order (updated)
+
+**P0 — Correctness. DONE, confirmed above.**
+1. ~~Fix control locus construction.~~ Done; 0 malformed of 4,000 sampled
+   loci across three chromosomes.
+2. ~~Stratify or match the criterion-1 test on tract length.~~ Done; single
+   pre-specified stratified test, no matching-draw distribution.
+3. ~~Sample loci randomly across the chromosome.~~ Done; confirmed by the
+   seed-comparison experiment, not assumed.
+
+**P1 — Statistics and reporting. Substantially done.**
+4. ~~Stop leading with the median; report the distribution and an
+   actionability fraction.~~ Done (Table "Distribution of ρ" in the
+   manuscript; G5 above).
+5. ~~Report ρ per tract-length bin.~~ Done (retained in
+   `analysis_checks.py` F1 output, descriptive).
+6. ~~Match classes on depth as well as tract length.~~ Done — depth is now
+   a covariate in the primary test, not just eyeballed.
+7. ~~Add a negative control that must fail.~~ Done; see F1 above. It does
+   not fail (5.0–7.0% ≈ nominal 5%), which is the correct outcome.
+
+**P2 — Scope. Substantially done.**
+8. ~~Run more than one chromosome.~~ Done (chr1, chrX added).
+9. ~~Add explicit coverage downsampling.~~ Done (5–40× on chr20 and chr1).
+10. Add a somatic sample at Stage 3. **Still open** — out of scope for this
+    rerun, which stays at the alignment-uncertainty-measurement stage.
+11. ~~Report G/C homopolymers separately.~~ Done where n permits (still
+    small, n≤9 per class per chromosome — not enough for its own
+    conclusion, reported as such).
+
+**P3 — Engineering. Substantially done.**
+12. ~~Performance: parallelise per-locus scoring.~~ Done (`--workers` in
+    `04_analyze_loci.py` and `06_coverage_sweep.py`); this is what made the
+    multi-chromosome, multi-coverage sweep practical inside this rerun's
+    time budget.
+13. Cache the forward matrix across error models. **Still open.**
+14. ~~Move the progress print above the `--require-call` filter.~~ Not
+    done; low priority, cosmetic.
+15. ~~Pin dependency versions.~~ Done (`requirements.lock`).
+16. Filter `load_truth` by `--chroms` at the fetch level. **Still open**
+    (not a correctness issue, only a speed one).
+
+**New P0-adjacent item, from this rerun:**
+17. **A sensitivity sweep over Δ, the allele prior, the VAF grid floor, and
+    the E2 coefficients is the largest remaining gap.** Every number in this
+    file and in the manuscript is conditional on the fixed values in
+    `Table~\ref{tab:settings}`. This was "strongly recommended" rather than
+    "required" and was not done in this rerun; it is the natural next step.
+
+### Recommended framing for the paper (updated)
+
+The corrected result supports exactly the claim `manuscript/pcana_ic3t.tex`
+now makes, and no more:
+
+> PCANA performs exact inference within a finite local genotype-hypothesis
+> model and measures residual uncertainty in selected ONT homopolymer loci.
+> That uncertainty is real, strongly bimodal, and rises with tract length on
+> every chromosome examined. Whether it is *reliably* enriched at probable
+> sequencing errors relative to genuine genetic differences is not settled:
+> the pre-specified, design-corrected test holds on one chromosome and fails
+> on another at full depth, and changes sign across a coverage sweep. No
+> claim about neoantigen discovery, presentation ranking, or clinical
+> benefit is made or supported.
+
+This is a narrower claim than either the pre-fix "fails" verdict or a
+hypothetical clean "fixed and confirmed" story would suggest, and it is the
+one the corrected data actually support.
+
+---
+
+## SUPERSEDED — original analysis (2026-07-28 run)
+
+**Do not cite the numbers below as current.** This section is preserved
+verbatim as the historical record of the audit that motivated the fixes
+above. Everything in "Findings" F1–F7 was a correct diagnosis of a real
+defect at the time; F1's own "60 draws" remedy and F2's "control row" numbers
+are exactly what the corrected run above replaces. Cross-references within
+this section (e.g. to `results/table3_validctl.json`) point at files from
+the 2026-07-28 run and may not match what is currently in `results/`.
+
 Companion to [`RUN_REPORT.md`](RUN_REPORT.md), which records *what was run*.
 This file records *what it means* and *what to do next*.
 
@@ -13,10 +262,16 @@ The reproduction script for every number in this file is
 
 ---
 
-## 1. Headline
+### [SUPERSEDED] 1. Headline
+
+**⚠️ Every number in this subsection is superseded (pre-fix genotype/VAF
+model and malformed control class). See "Headline" under "Corrected analysis
+— 2026-08-29" above for the current verdict, which differs by chromosome and
+model rather than being a single "fails".**
 
 The pipeline runs end to end on real data and produces a Table III. As
-literally reported, that table says **falsification criterion 1 fails**: median
+literally reported, that table says **falsification criterion 1 fails**
+*(superseded verdict)*: median
 ρ is 0.0017 at homopolymer artifacts versus 0.0048 at genuine frameshifts, so
 the difference has the wrong sign (p = 0.24).
 
@@ -38,9 +293,9 @@ verdict or an uncorrected positive one, and it is publishable.
 
 ---
 
-## 2. Findings
+### [SUPERSEDED] 2. Findings
 
-### F1 — The artifact/genuine comparison is confounded by tract length
+#### [SUPERSEDED] F1 — The artifact/genuine comparison is confounded by tract length
 
 The two classes are not matched on the variable that most strongly drives ρ.
 
@@ -56,6 +311,10 @@ genuine.
 
 Matching artifact loci 1:1 to genuine loci of identical tract length and
 re-running a paired sign-flip permutation test reverses the result:
+
+**⚠️ SUPERSEDED TABLE — the 60-draw exploratory matching below is no longer
+run. See Table~1 ("Primary confirmatory test") under "Corrected analysis"
+above for the one pre-specified stratified test that replaced it.**
 
 | Model | unmatched diff | matched diff (median of 60 draws) | 5–95% over draws | sign > 0 | matched p |
 |---|---|---|---|---|---|
@@ -73,7 +332,11 @@ So: the direction the paper predicts is real and reproducible. Its magnitude is
 matching draw yields p = 0.025, and quoting that number alone would be a
 selection artifact.
 
-### F2 — The control class is malformed, and its row of Table III is meaningless
+**[Superseded: this 60-draw matching procedure is itself a form of post-hoc
+multiple testing and is no longer used. The corrected run above replaces it
+with one pre-specified stratified test.]**
+
+#### [SUPERSEDED] F2 — The control class is malformed, and its row of Table III is meaningless
 
 This is a bug in `03_extract_loci.py`, not a property of the data.
 
@@ -107,6 +370,12 @@ and carries large residual mass.
 control loci only (`results/table3_validctl.json`, filter:
 `window[start:end] == base × k_ref`):
 
+**⚠️ SUPERSEDED TABLE — from the malformed pre-fix control class. The
+corrected control class (see "F2 (superseded)" under "Corrected analysis"
+above) achieves 0 malformed loci and 0–3/300 spurious calls by construction,
+across all 1,500+1,000 sampled loci on three chromosomes, not via a
+after-the-fact filter to 70 loci.**
+
 | control set | n | spurious call rate | median ρ |
 |---|---|---|---|
 | all controls, as shipped | 316 | **234/300 (78%)** | 0.1263 |
@@ -123,10 +392,20 @@ fixed, the control does exactly what a control should. **It does not invalidate
 F1** — the artifact and genuine classes are constructed correctly (0/500
 malformed each).
 
-### F3 — ρ is strongly bimodal, and the median is the wrong summary statistic
+**[Superseded: the control class is now built correctly by construction
+(genuine 2-3bp homopolymer per window), not merely filtered after the fact.
+See "F2 (superseded)" in the corrected section above for confirmation across
+three chromosomes.]**
+
+#### [SUPERSEDED] F3 — ρ is strongly bimodal, and the median is the wrong summary statistic
 
 Table III reports medians. The distribution is not unimodal, so the median
 discards the part of the data that matters most (E2, artifact class):
+
+**⚠️ SUPERSEDED TABLE — pre-fix model/control class. See G5 under "New
+findings from the corrected, extended run" above for the current
+distribution (median 0.0022, mean 0.0803, 44.4% below 0.001, 23.3% above
+0.1) — materially the same bimodal shape, different exact values.**
 
 | statistic | value |
 |---|---|
@@ -157,7 +436,11 @@ statement is neither: **the method cannot act at ~half of homopolymer loci and
 could plausibly act at ~a quarter of them**, and the paper should report the
 fraction of loci above an actionability threshold rather than a median.
 
-### F4 — The error model shifts ρ's level but largely preserves its ranking
+**[Superseded numbers, current shape unchanged: see G5 in the corrected
+section — the bimodality persists post-fix with materially similar
+percentages.]**
+
+#### [SUPERSEDED] F4 — The error model shifts ρ's level but largely preserves its ranking
 
 Falsification criterion 3 asks whether context-aware error modelling matters.
 
@@ -178,7 +461,10 @@ One caveat on the ablation table: E0 called only 52/300 control loci versus 234
 for E1 and E2, so E0's control row is a much smaller and differently-selected
 sample. Do not compare control rows across models.
 
-### F5 — Coverage is saturated; this experiment cannot titrate it
+**[Superseded numbers, conclusion unchanged: see G4 above for the corrected
+n=487 chr20 figures, which tell the same qualitative story.]**
+
+#### [SUPERSEDED] F5 — Coverage is saturated; this experiment cannot titrate it
 
 Within the depth range actually present (35–60× after filtering), ρ shows no
 usable trend: artifact median ρ is 0.0008 at 30–49× and 0.0023 at 50–60×.
@@ -189,7 +475,11 @@ The coverage titration listed in the paper's TODOs cannot be answered by
 subsetting this BAM at the top end. It needs deliberate downsampling to
 5/10/15/20×, which is cheap and is not currently in the pipeline.
 
-### F6 — The locus sample is a contiguous prefix of the chromosome, not a sample of it
+**[Superseded: this gap is now closed. See G2 above — the coverage sweep this
+section called for now exists and shows the class comparison is not even
+sign-stable across depth.]**
+
+#### [SUPERSEDED] F6 — The locus sample is a contiguous prefix of the chromosome, not a sample of it
 
 `build_loci` iterates in genomic order and stops at `max_loci_per_class = 500`.
 The resulting spans on a 64.4 Mb chromosome:
@@ -207,7 +497,11 @@ top of the tract-length confound in F1. Controls, which use a fixed stride, are
 the only class sampled across the whole chromosome — which is itself an
 inconsistency.
 
-### F7 — The homopolymer classes are heavily A/T-skewed
+**[Superseded: fixed by two-pass random sampling in `build_loci`. Confirmed by
+the seed 0 vs seed 1 comparison in "F6 (superseded)" above — spans are now
+97-100% across all three classes.]**
+
+#### [SUPERSEDED] F7 — The homopolymer classes are heavily A/T-skewed
 
 Artifact: 263 T, 226 A, 7 C, 4 G. Genuine: 247 T, 237 A, 10 G, 6 C. Long
 homopolymers in the human genome are overwhelmingly A/T, so this is expected
@@ -216,9 +510,13 @@ essentially only, and G/C homopolymers (which have different ONT error
 signatures) are untested. Say so rather than letting a reader assume coverage
 of all four bases.
 
+**[Superseded numbers (post-fix, resampled loci are different loci by
+construction), same qualitative point — confirmed on three chromosomes, see
+"Threats to validity" item 3 above.]**
+
 ---
 
-## 3. Threats to validity that the run cannot address
+### [SUPERSEDED] 3. Threats to validity that the run cannot address (superseded list)
 
 These are limits of the experiment as designed, not defects to fix in code.
 
@@ -246,11 +544,14 @@ These are limits of the experiment as designed, not defects to fix in code.
    SUP data that is implausibly high as a false-positive rate, and it is a
    second reason to suspect class contamination per point 3 above.
 
+**[Items 1-2 partially superseded: three chromosomes now, still one sample/
+basecaller/germline. Items 3-5 unchanged, carried forward verbatim above.]**
+
 ---
 
-## 4. What to change, in priority order
+### [SUPERSEDED] 4. What to change, in priority order (superseded — see corrected P0-P3 list above)
 
-### P0 — Correctness. Nothing should be published before these.
+#### [SUPERSEDED] P0 — Correctness. Nothing should be published before these.
 
 1. **Fix control locus construction** (`03_extract_loci.py`, `find_clean_controls`).
    A control should be a genuine short homopolymer (2–3 bp) inside a
@@ -269,7 +570,7 @@ These are limits of the experiment as designed, not defects to fix in code.
    Reservoir-sample to `max_loci_per_class` over the full scan instead of
    breaking early (F6). Same fix makes all three classes consistent.
 
-### P1 — Statistics and reporting
+#### [SUPERSEDED] P1 — Statistics and reporting
 
 4. **Stop leading with the median.** Report the full ρ distribution and an
    explicit actionability fraction — e.g. "fraction of loci with ρ > 0.05" —
@@ -288,7 +589,7 @@ These are limits of the experiment as designed, not defects to fix in code.
    the pipeline reports no effect. Cheap, and it is the check that would have
    flagged F2 as a construction artifact rather than a finding.
 
-### P2 — Scope, to make the result generalisable
+#### [SUPERSEDED] P2 — Scope, to make the result generalisable
 
 8. **Run more than one chromosome.** `scripts/download_data.sh` is already
    parameterised by `CHROM`; chr1, chr20, chrX gives size, GC, and ploidy
@@ -304,7 +605,7 @@ These are limits of the experiment as designed, not defects to fix in code.
 
 11. **Report G/C homopolymers separately** or state the A/T restriction (F7).
 
-### P3 — Engineering
+#### [SUPERSEDED] P3 — Engineering
 
 12. **Performance.** ~3 s per locus, ~35 min per model per 900 loci, single
     core. `locus_posterior` runs `n_reads × n_hypotheses` independent forward
@@ -327,9 +628,13 @@ These are limits of the experiment as designed, not defects to fix in code.
     chromosome. Filter by `--chroms` at the `fetch` level — the `.tbi` is
     already downloaded.
 
+**[Every item in this list is checked off (✅ done) or explicitly carried
+forward as still-open in the corrected P0-P3 list above. Do not treat this
+copy as a live TODO list — it is historical.]**
+
 ---
 
-## 5. Recommended framing for the paper
+### [SUPERSEDED] 5. Recommended framing for the paper (superseded)
 
 The result supports a narrower claim than the draft makes, and it supports that
 claim well:
@@ -352,7 +657,11 @@ well-behaved, and discriminative in the predicted direction. The original
 path-level definition would have produced ρ ≈ 1 everywhere and none of the above
 would have been visible.
 
-## 6. Minimum work to make this a defensible paper
+**[Superseded by "Recommended framing for the paper (updated)" above, which
+reflects the corrected model and the heterogeneous chr20/chr1 result rather
+than a single small-but-consistent effect.]**
+
+### [SUPERSEDED] 6. Minimum work to make this a defensible paper (superseded — done)
 
 In dependency order:
 
@@ -364,5 +673,7 @@ In dependency order:
    turns a single-chromosome observation into a result.
 5. Rewrite Section VII around the framing in §5.
 
-Steps 1–3 are prerequisites for any submission. Steps 4–5 are what make it a
-paper rather than a technical report.
+**[Steps 1-4 are done — see the corrected section at the top of this file.
+Step 5 is done in `manuscript/pcana_ic3t.tex`, using the updated framing in
+§"Recommended framing for the paper (updated)" above, not §5's superseded
+framing.]**

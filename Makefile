@@ -10,13 +10,18 @@
 #   make extract REF=... BAM=... VCF=... BED=... CHROM=chr20
 #   make analyze
 
-PY      ?= python
-CHROM   ?= chr20
-LOCI    ?= data/loci.$(CHROM).npz
-TABLE   ?= results/table3.json
-MODEL   ?= E2
+PY       ?= python
+CHROM    ?= chr20
+CHROMS   ?= $(CHROM)
+LOCI     ?= data/loci.$(CHROM).npz
+TABLE    ?= results/table3.json
+MODEL    ?= E2
+SEED     ?= 0
+WORKERS  ?= 4
+MAX_PER_CLASS ?= 300
+DEPTHS   ?= 5 10 15 20 30 40
 
-.PHONY: setup validate demo sweep extract analyze figures test clean all
+.PHONY: setup validate demo sweep extract analyze ablation coverage figures test clean all
 
 setup:
 	$(PY) -m pip install -r requirements.txt
@@ -37,17 +42,25 @@ extract:
 	@test -n "$(VCF)" || (echo "set VCF=/path/to/truth.vcf.gz"; exit 1)
 	@test -n "$(BED)" || (echo "set BED=/path/to/highconf.bed  -- REQUIRED, see GUIDE.md"; exit 1)
 	$(PY) scripts/03_extract_loci.py --ref $(REF) --bam $(BAM) \
-		--truth-vcf $(VCF) --mask-bed $(BED) --chroms $(CHROM) --out $(LOCI)
+		--truth-vcf $(VCF) --mask-bed $(BED) --chroms $(CHROMS) \
+		--max-per-class $(MAX_PER_CLASS) --seed $(SEED) --out $(LOCI)
 
 analyze:
 	$(PY) scripts/04_analyze_loci.py --loci $(LOCI) --model $(MODEL) \
-		--require-call --json-out $(TABLE)
+		--require-call --max-per-class $(MAX_PER_CLASS) --seed $(SEED) \
+		--workers $(WORKERS) --json-out $(TABLE)
 
 # The E0/E1/E2 comparison IS falsification criterion 3. Run all three.
 ablation:
-	$(PY) scripts/04_analyze_loci.py --loci $(LOCI) --model E0 --require-call --json-out results/table3_E0.json
-	$(PY) scripts/04_analyze_loci.py --loci $(LOCI) --model E1 --require-call --json-out results/table3_E1.json
-	$(PY) scripts/04_analyze_loci.py --loci $(LOCI) --model E2 --require-call --json-out results/table3_E2.json
+	$(PY) scripts/04_analyze_loci.py --loci $(LOCI) --model E0 --require-call --max-per-class $(MAX_PER_CLASS) --seed $(SEED) --workers $(WORKERS) --json-out results/table3_E0.json
+	$(PY) scripts/04_analyze_loci.py --loci $(LOCI) --model E1 --require-call --max-per-class $(MAX_PER_CLASS) --seed $(SEED) --workers $(WORKERS) --json-out results/table3_E1.json
+	$(PY) scripts/04_analyze_loci.py --loci $(LOCI) --model E2 --require-call --max-per-class $(MAX_PER_CLASS) --seed $(SEED) --workers $(WORKERS) --json-out results/table3_E2.json
+
+# Coverage-downsampling confirmatory sweep, one pre-specified primary model.
+coverage:
+	$(PY) scripts/06_coverage_sweep.py --loci $(LOCI) --model $(MODEL) \
+		--depths $(DEPTHS) --max-per-class $(MAX_PER_CLASS) --seed $(SEED) \
+		--workers $(WORKERS) --json-out results/coverage_sweep.json
 
 figures:
 	$(PY) scripts/05_make_figures.py --json $(TABLE) --outdir results
